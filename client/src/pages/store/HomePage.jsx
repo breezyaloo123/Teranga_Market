@@ -22,9 +22,9 @@ export default function HomePage() {
             </div>
           </div>
           <div className="hero-card" aria-label="Aperçu de la future boutique">
-            <span className="hero-card-label">Prochaine étape</span>
-            <strong>Le catalogue produits</strong>
-            <p>Nous connecterons cette zone au Product Service après la mise en place de la structure.</p>
+            <span className="hero-card-label">Catalogue connecté</span>
+            <strong>MongoDB → GraphQL → React</strong>
+            <p>La boutique interroge maintenant le Product Service et affiche clairement le chargement, les erreurs et un catalogue vide.</p>
             <div className="hero-card-progress"><span /></div>
           </div>
         </div>

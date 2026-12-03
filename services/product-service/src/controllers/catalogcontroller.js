@@ -1,4 +1,4 @@
-const Catalog = require('../models/catalog');
+const Catalog = require('../models/Catalog');
 
 const listProducts = async (_req, res) => {
   try {

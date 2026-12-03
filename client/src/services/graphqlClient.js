@@ -1,0 +1,57 @@
+const DEFAULT_GRAPHQL_URL = 'http://localhost:5002/graphql';
+
+export const graphqlEndpoint = import.meta.env.VITE_GRAPHQL_URL?.trim() || DEFAULT_GRAPHQL_URL;
+
+export class GraphQLRequestError extends Error {
+  constructor(message, options = {}) {
+    super(message);
+    this.name = 'GraphQLRequestError';
+    this.status = options.status;
+    this.cause = options.cause;
+  }
+}
+
+export async function graphqlRequest(query, { variables = {}, signal } = {}) {
+  let response;
+
+  try {
+    response = await fetch(graphqlEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ query, variables }),
+      signal,
+    });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+
+    throw new GraphQLRequestError(
+      'Impossible de joindre le Product Service. Vérifiez que le serveur fonctionne sur le port 5002.',
+      { cause: error }
+    );
+  }
+
+  let payload;
+
+  try {
+    payload = await response.json();
+  } catch (error) {
+    throw new GraphQLRequestError(
+      'Le Product Service a renvoyé une réponse illisible.',
+      { status: response.status, cause: error }
+    );
+  }
+
+  if (!response.ok || payload.errors?.length) {
+    const message = payload.errors?.map((item) => item.message).join(' ') || 'La requête GraphQL a échoué.';
+    throw new GraphQLRequestError(message, { status: response.status });
+  }
+
+  if (!payload.data) {
+    throw new GraphQLRequestError('La réponse GraphQL ne contient aucune donnée.');
+  }
+
+  return payload.data;
+}

@@ -1,16 +1,38 @@
 import { ArrowLeft, Bike, Check, Headphones, House, Package, ShoppingCart, Zap } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import EmptyState from '../../components/common/EmptyState.jsx';
-import { demoProducts } from '../../mocks/products.js';
+import LoadingState from '../../components/common/LoadingState.jsx';
+import useProduct from '../../hooks/useProduct.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
 
 const categoryIcons = { Mobilité: Bike, Accessoires: Package, Maison: House, Électronique: Headphones };
 
 export default function ProductDetailsPage() {
   const { productId } = useParams();
-  const product = demoProducts.find((item) => item.product_id === Number(productId));
+  const { product, isLoading, error, retry, isValidProductId } = useProduct(productId);
 
-  if (!product) {
+  if (isLoading) {
+    return (
+      <div className="container page-container">
+        <LoadingState message="Chargement du produit…" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="container page-container">
+        <EmptyState className="error-state" title="Produit indisponible" description={error.message}>
+          <div className="state-actions">
+            <button className="button button-primary" type="button" onClick={retry}>Réessayer</button>
+            <Link className="button button-outline" to="/produits">Retour au catalogue</Link>
+          </div>
+        </EmptyState>
+      </div>
+    );
+  }
+
+  if (!isValidProductId || !product) {
     return (
       <div className="container page-container">
         <EmptyState title="Produit introuvable" description={`Aucun produit ne correspond à l’identifiant ${productId}.`}>
@@ -20,7 +42,24 @@ export default function ProductDetailsPage() {
     );
   }
 
+  if (product.status !== 'active') {
+    return (
+      <div className="container page-container">
+        <EmptyState title="Produit non publié" description="Ce produit n’est actuellement pas disponible dans la boutique.">
+          <Link className="button button-primary" to="/produits">Retour au catalogue</Link>
+        </EmptyState>
+      </div>
+    );
+  }
+
   const Icon = categoryIcons[product.category] ?? Package;
+  const attributes = product.attributes ?? {};
+  const description = product.description || 'Description non renseignée dans le catalogue.';
+  const energy = attributes.electrique == null
+    ? 'Non renseignée'
+    : attributes.electrique
+      ? 'Électrique'
+      : 'Sans batterie';
 
   return (
     <div className="container page-container product-details-page">
@@ -33,17 +72,17 @@ export default function ProductDetailsPage() {
         <div className="product-details-content">
           <p className="eyebrow">Produit n° {product.product_id}</p>
           <h1>{product.name}</h1>
-          <p className="product-details-description">{product.description}</p>
+          <p className="product-details-description">{description}</p>
           <strong className="product-details-price">{formatCurrency(product.price_cents)}</strong>
 
           <div className="product-attributes">
-            <div><span>Couleur</span><strong>{product.attributes.couleur}</strong></div>
-            {product.attributes.vitesse && <div><span>Vitesse</span><strong>{product.attributes.vitesse} km/h</strong></div>}
-            <div><span>Énergie</span><strong>{product.attributes.electrique ? 'Électrique' : 'Sans batterie'}</strong></div>
+            <div><span>Couleur</span><strong>{attributes.couleur || 'Non renseignée'}</strong></div>
+            {attributes.vitesse != null && <div><span>Vitesse</span><strong>{attributes.vitesse} km/h</strong></div>}
+            <div><span>Énergie</span><strong>{energy}</strong></div>
           </div>
 
           <div className="availability"><Check size={18} /> Produit actif dans le catalogue</div>
-          {product.attributes.electrique && <div className="product-note"><Zap size={18} /> Modèle électrique rechargeable</div>}
+          {attributes.electrique === true && <div className="product-note"><Zap size={18} /> Modèle électrique rechargeable</div>}
           <button className="button button-primary product-cart-button" type="button" disabled title="Le panier sera développé à la prochaine étape">
             <ShoppingCart size={19} /> Ajouter au panier — prochaine étape
           </button>

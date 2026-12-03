@@ -164,10 +164,26 @@ query {
     category
     price_cents
     status
-    attributes
+    attributes {
+      couleur
+      vitesse
+      electrique
+    }
   }
 }
 ```
+
+#### Données synthétiques de démonstration
+
+Pour tester localement un catalogue rempli, le Product Service fournit un seed manuel et idempotent. Les produits créés portent tous le préfixe `[DÉMO]` et utilisent une plage d'identifiants réservée. Le script refuse les bases distantes, n'efface aucune donnée et s'arrête s'il détecte une collision avec un produit non démo.
+
+Depuis la racine du dépôt :
+
+```bash
+npm --prefix services/product-service run seed:demo -- --confirm-demo
+```
+
+Cette commande n'est jamais exécutée automatiquement au démarrage. Elle sert uniquement au développement et à la démonstration locale ; ces produits ne doivent pas être présentés comme des données commerciales réelles.
 
 ### 3. Lancer tous les services simultanément :
 ```bash

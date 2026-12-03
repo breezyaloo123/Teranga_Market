@@ -1,4 +1,4 @@
-const Product = require('../models/catalog');
+const Product = require('../models/Catalog');
 
 const resolvers = {
   Query: {
