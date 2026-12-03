@@ -4,8 +4,17 @@
   "private": true,
   "description": "Projet E-commerce avec architecture microservices",
   "scripts": {
-    "install:all": "npm install --prefix client && npm install --prefix services/api-gateway && npm install --prefix services/auth-service && npm install --prefix services/product-service && npm install --prefix services/order-service && npm install --prefix services/payment-service",
-    "dev": "concurrently -n \"FRONT,GATEWAY,AUTH,PRODUCT,ORDER,PAYMENT\" -c \"blue,green,yellow,magenta,cyan,red\" \"npm run dev --prefix client\" \"npm run dev --prefix services/api-gateway\" \"npm run dev --prefix services/auth-service\" \"npm run dev --prefix services/product-service\" \"npm run dev --prefix services/order-service\" \"npm run dev --prefix services/payment-service\""
+    "install:all": "npm install --prefix client && npm install --prefix api-gateway && npm install --prefix services/auth-service && npm install --prefix services/product-service && npm install --prefix services/order-service && npm install --prefix services/payment-service",
+    "dev": "concurrently -n \"FRONT,GATEWAY,AUTH,PRODUCT,ORDER,PAYMENT\" -c \"blue,green,yellow,magenta,cyan,red\" \"npm run dev --prefix client\" \"npm run dev --prefix api-gateway\" \"npm run dev --prefix services/auth-service\" \"npm run dev --prefix services/product-service\" \"npm run dev --prefix services/order-service\" \"npm run dev --prefix services/payment-service\"",
+    "demo:professor": "node scripts/demo-professor.js",
+    "stream:worker": "npm run stream:worker --prefix services/order-service",
+    "demo:streaming": "npm run stream:demo --prefix services/order-service",
+    "lakehouse:promote": "npm run lakehouse:promote --prefix services/order-service",
+    "lakehouse:verify": "npm run lakehouse:verify --prefix services/order-service",
+    "staging:schema": "docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d ecommerce_db < services/02_staging_schema.sql",
+    "staging:check": "python3 services/scripts/load_staging.py --check",
+    "staging:load": "python3 services/scripts/load_staging.py",
+    "staging:transform": "docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d ecommerce_db < services/03_transform_staging.sql"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
@@ -16,5 +25,8 @@
     "graphql": "^16.15.0",
     "jsonwebtoken": "^9.0.3",
     "ruru": "^2.0.3"
+  },
+  "overrides": {
+    "@graphql-tools/utils": "12.0.3"
   }
 }

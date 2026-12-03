@@ -4,7 +4,8 @@ const { connectKafkaProducer, disconnectKafkaProducer, publishOrderEvent } = req
 async function testProducer() {
   console.log('Test du Producer Kafka pour le service Commande...');
 
-  await connectKafkaProducer();
+  const connected = await connectKafkaProducer();
+  if (!connected) throw new Error('Connexion Kafka impossible.');
 
   const fakeOrder = {
     order_id: `TEST-${Date.now()}`,
@@ -26,7 +27,8 @@ async function testProducer() {
     ],
   };
 
-  await publishOrderEvent('ORDER_CREATED', fakeOrder);
+  const published = await publishOrderEvent('ORDER_CREATED', fakeOrder);
+  if (!published) throw new Error('Publication Kafka impossible.');
 
   console.log('Événement envoyé avec succès dans Kafka sur le topic market.orders !');
   await disconnectKafkaProducer();

@@ -37,7 +37,7 @@ async function ensureBucketsExist(bucketNames) {
         await s3.send(new CreateBucketCommand({ Bucket: bucket }));
         console.log(`Bucket '${bucket}' créé avec succès.`);
       } catch (err) {
-        console.warn(`Note sur le bucket '${bucket}' :`, err.message);
+        throw new Error(`Impossible de créer le bucket '${bucket}' : ${err.message}`);
       }
     }
   }

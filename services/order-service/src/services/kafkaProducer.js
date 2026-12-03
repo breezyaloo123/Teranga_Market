@@ -21,13 +21,15 @@ let isConnected = false;
 
 // Connexion du Producer au démarrage du service
 async function connectKafkaProducer() {
-  if (isConnected) return;
+  if (isConnected) return true;
   try {
     await producer.connect();
     isConnected = true;
     console.log(`[Kafka] Producer connecté au broker ${broker} (topic : market.orders)`);
+    return true;
   } catch (err) {
     console.warn(`[Kafka] Impossible de se connecter au broker ${broker} :`, err.message);
+    return false;
   }
 }
 
@@ -50,11 +52,10 @@ async function disconnectKafkaProducer() {
  */
 async function publishOrderEvent(eventName, orderData) {
   if (!isConnected) {
-    try {
-      await connectKafkaProducer();
-    } catch {
+    await connectKafkaProducer();
+    if (!isConnected) {
       console.warn(`[Kafka] Message non envoyé (Kafka non disponible) : ${eventName}`);
-      return;
+      return false;
     }
   }
 
@@ -84,8 +85,10 @@ async function publishOrderEvent(eventName, orderData) {
     });
 
     console.log(`[Kafka] Événement '${eventName}' publié sur 'market.orders' (Commande: ${orderData.order_id})`);
+    return true;
   } catch (err) {
     console.error(`[Kafka] Échec publication événement '${eventName}' :`, err.message);
+    return false;
   }
 }
 

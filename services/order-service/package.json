@@ -5,7 +5,12 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "nodemon src/index.js"
+    "dev": "nodemon src/index.js",
+    "stream:worker": "node src/scripts/kafkaToRustfs.js",
+    "stream:test": "node src/scripts/testKafkaProducer.js",
+    "stream:demo": "node src/scripts/demoStreaming.js",
+    "lakehouse:promote": "node src/scripts/promoteLakehouse.js",
+    "lakehouse:verify": "node src/scripts/verifyLakehouse.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1169.0",

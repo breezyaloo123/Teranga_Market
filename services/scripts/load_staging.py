@@ -10,11 +10,13 @@ Usage :
   python scripts/load_staging.py                  # charge dans PostgreSQL
 
 Connexion (variables d'environnement, avec ces valeurs par défaut) :
-  DB_HOST=localhost  DB_PORT=5432  DB_NAME=ecommerce_db  DB_USER=market_admin
-  DB_PASSWORD         (si absent, le script le demande au clavier)
+  DATABASE_URL (prioritaire), ou :
+  DB_HOST=localhost  DB_PORT=5433  DB_NAME=ecommerce_db  DB_USER=postgres
+  DB_PASSWORD (si absent, le script le demande au clavier)
 """
 import argparse
 import getpass
+import json
 import os
 import sys
 from pathlib import Path
@@ -80,31 +82,62 @@ def check_files(data_dir: Path) -> bool:
 def load(data_dir: Path) -> None:
     import psycopg  # importé ici pour que --check marche sans la bibliothèque
 
-    password = os.environ.get("DB_PASSWORD") or getpass.getpass("Mot de passe market_admin : ")
-    conn = psycopg.connect(
-        host=os.environ.get("DB_HOST", "localhost"),
-        port=int(os.environ.get("DB_PORT", "5432")),
-        dbname=os.environ.get("DB_NAME", "ecommerce_db"),
-        user=os.environ.get("DB_USER", "market_admin"),
-        password=password,
-    )
-    with conn:
-        for csv_name, table, cols in SOURCES:
-            path = data_dir / csv_name
-            expected_rows = count_data_rows(path)
+    database_url = os.environ.get("DATABASE_URL")
+    if database_url:
+        conn = psycopg.connect(database_url)
+    else:
+        password = os.environ.get("DB_PASSWORD") or getpass.getpass("Mot de passe PostgreSQL : ")
+        conn = psycopg.connect(
+            host=os.environ.get("DB_HOST", "localhost"),
+            port=int(os.environ.get("DB_PORT", "5433")),
+            dbname=os.environ.get("DB_NAME", "ecommerce_db"),
+            user=os.environ.get("DB_USER", "postgres"),
+            password=password,
+        )
+
+    row_counts = {}
+    try:
+        # Une seule transaction : aucun fichier partiellement chargé n'est conservé.
+        with conn.transaction():
             with conn.cursor() as cur:
-                # On vide d'abord : relancer le script ne crée donc jamais de doublons.
-                cur.execute(f"TRUNCATE {table}")
-                sql = f"COPY {table} ({', '.join(cols)}) FROM STDIN WITH (FORMAT csv, HEADER true)"
-                with cur.copy(sql) as copy, open(path, "rb") as f:
-                    while chunk := f.read(1 << 20):
-                        copy.write(chunk)
-                cur.execute(f"SELECT count(*) FROM {table}")
-                loaded = cur.fetchone()[0]
-            conn.commit()
-            status = "OK" if loaded == expected_rows else "ECART"
-            print(f"  [{status}] {table:<28} chargées : {loaded:>10}   dans le fichier : {expected_rows:>10}")
-    conn.close()
+                cur.execute(
+                    "INSERT INTO staging.ingestion_runs (source_directory, status) "
+                    "VALUES (%s, 'running') RETURNING run_id",
+                    (str(data_dir.resolve()),),
+                )
+                run_id = cur.fetchone()[0]
+                cur.execute("TRUNCATE " + ", ".join(table for _, table, _ in SOURCES))
+
+            for csv_name, table, cols in SOURCES:
+                path = data_dir / csv_name
+                expected_rows = count_data_rows(path)
+                with conn.cursor() as cur:
+                    sql = (
+                        f"COPY {table} ({', '.join(cols)}) "
+                        "FROM STDIN WITH (FORMAT csv, HEADER true)"
+                    )
+                    with cur.copy(sql) as copy, open(path, "rb") as f:
+                        while chunk := f.read(1 << 20):
+                            copy.write(chunk)
+                    cur.execute(f"SELECT count(*) FROM {table}")
+                    loaded = cur.fetchone()[0]
+                    if loaded != expected_rows:
+                        raise RuntimeError(
+                            f"{table}: {loaded} lignes chargées pour "
+                            f"{expected_rows} attendues"
+                        )
+                    row_counts[table] = loaded
+                    print(f"  [OK] {table:<28} chargées : {loaded:>10}")
+
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE staging.ingestion_runs "
+                    "SET status = 'completed', row_counts = %s::jsonb, completed_at = now() "
+                    "WHERE run_id = %s",
+                    (json.dumps(row_counts), run_id),
+                )
+    finally:
+        conn.close()
 
 
 def main() -> int:
