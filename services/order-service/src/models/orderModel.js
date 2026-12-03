@@ -53,21 +53,17 @@ async function createOrder({
   try {
     await client.query('BEGIN');
     const orderDate = order_date || new Date().toISOString().slice(0, 10);
-    const dateObj = new Date(orderDate);
-    const year = dateObj.getFullYear();
-    const week = 1;
-
     // 1. Insérer la commande dans la partition
     const orderSql = `
       INSERT INTO orders.orders (
         order_id, customer_id, order_date, store_id, channel_id,
-        payment_type, status, total_cents, discount_cents, year, week
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        payment_type, status, total_cents, discount_cents
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING *
     `;
     const { rows: orderRows } = await client.query(orderSql, [
       order_id, customer_id, orderDate, store_id, channel_id,
-      payment_type, status, total_cents, discount_cents, year, week
+      payment_type, status, total_cents, discount_cents
     ]);
 
     // 2. Insérer les lignes si spécifiées

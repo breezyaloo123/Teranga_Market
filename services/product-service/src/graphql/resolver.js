@@ -1,4 +1,18 @@
 const Product = require('../models/Catalog');
+const { GraphQLError } = require('graphql');
+
+function requireCatalogWriter(context) {
+  if (!context.user) {
+    throw new GraphQLError('Authentification requise.', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+  if (!context.user.roles.some((role) => ['admin', 'catalog_manager'].includes(role))) {
+    throw new GraphQLError('Droits insuffisants.', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+}
 
 const resolvers = {
   Query: {
@@ -29,12 +43,14 @@ const resolvers = {
   },
 
   Mutation: {
-    createProduct: async (_, { input }) => {
+    createProduct: async (_, { input }, context) => {
+      requireCatalogWriter(context);
       const product = new Product(input);
       return await product.save();
     },
 
-    updateProduct: async (_, { product_id, input }) => {
+    updateProduct: async (_, { product_id, input }, context) => {
+      requireCatalogWriter(context);
       return await Product.findOneAndUpdate(
         { product_id },
         input,
@@ -42,7 +58,8 @@ const resolvers = {
       );
     },
 
-    deleteProduct: async (_, { product_id }) => {
+    deleteProduct: async (_, { product_id }, context) => {
+      requireCatalogWriter(context);
       const res = await Product.findOneAndDelete({ product_id });
       return !!res;
     },

@@ -8,13 +8,16 @@ const { Pool, types } = require('pg');
 types.setTypeParser(1082, (value) => value);
 types.setTypeParser(20, (value) => parseInt(value, 10));
 
-const pool = new Pool({
-  host: process.env.DB_HOST || 'localhost',
-  port: Number(process.env.DB_PORT || 5432),
-  database: process.env.DB_NAME || 'ecommerce_db',
-  user: process.env.DB_USER || 'svc_orders',
-  password: process.env.DB_PASSWORD,
-  max: 10,
-});
+const connection = process.env.DATABASE_URL
+  ? { connectionString: process.env.DATABASE_URL }
+  : {
+      host: process.env.DB_HOST || 'localhost',
+      port: Number(process.env.DB_PORT || 5432),
+      database: process.env.DB_NAME || 'ecommerce_db',
+      user: process.env.DB_USER || 'svc_orders',
+      password: process.env.DB_PASSWORD,
+    };
+
+const pool = new Pool({ ...connection, max: 10 });
 
 module.exports = pool;

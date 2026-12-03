@@ -6,17 +6,29 @@ const {
   deleteWarehouse,
 } = require('../models/warehouse');
 
-const listWarehouses = async (_req, res) => {
+function validateWarehouse(body, requireId = false) {
+  const requiredText = requireId
+    ? ['warehouse_id', 'name', 'city', 'state']
+    : ['name', 'city', 'state'];
+  if (requiredText.some((key) => typeof body[key] !== 'string' || !body[key].trim())) {
+    return `Champs requis : ${requiredText.join(', ')}.`;
+  }
+  if (!Number.isInteger(body.capacity_units) || body.capacity_units <= 0) {
+    return 'capacity_units doit être un entier strictement positif.';
+  }
+  return null;
+}
+
+const listWarehouses = async (_req, res, next) => {
   try {
     const warehouses = await getAllWarehouses();
     return res.json(warehouses);
   } catch (error) {
-    console.error('Erreur lors de la récupération des warehouses :', error);
-    return res.status(500).json({ message: 'Erreur lors de la récupération des warehouses' });
+    return next(error);
   }
 };
 
-const readWarehouse = async (req, res) => {
+const readWarehouse = async (req, res, next) => {
   try {
     const warehouse = await getWarehouse(req.params.id);
     if (!warehouse) {
@@ -24,35 +36,36 @@ const readWarehouse = async (req, res) => {
     }
     return res.json(warehouse);
   } catch (error) {
-    console.error('Erreur lors de la récupération du warehouse :', error);
-    return res.status(500).json({ message: 'Erreur lors de la récupération du warehouse' });
+    return next(error);
   }
 };
 
-const addWarehouse = async (req, res) => {
+const addWarehouse = async (req, res, next) => {
   try {
+    const validationError = validateWarehouse(req.body, true);
+    if (validationError) return res.status(400).json({ error: 'bad_request', message: validationError });
     const warehouse = await createWarehouse(req.body);
     return res.status(201).json(warehouse);
   } catch (error) {
-    console.error('Erreur lors de la création du warehouse :', error);
-    return res.status(500).json({ message: 'Erreur lors de la création du warehouse' });
+    return next(error);
   }
 };
 
-const updateWarehouse = async (req, res) => {
+const updateWarehouse = async (req, res, next) => {
   try {
+    const validationError = validateWarehouse(req.body);
+    if (validationError) return res.status(400).json({ error: 'bad_request', message: validationError });
     const warehouse = await saveWarehouse(req.params.id, req.body);
     if (!warehouse) {
       return res.status(404).json({ message: 'Warehouse non trouvé' });
     }
     return res.json(warehouse);
   } catch (error) {
-    console.error('Erreur lors de la mise à jour du warehouse :', error);
-    return res.status(500).json({ message: 'Erreur lors de la mise à jour du warehouse' });
+    return next(error);
   }
 };
 
-const removeWarehouse = async (req, res) => {
+const removeWarehouse = async (req, res, next) => {
   try {
     const warehouse = await deleteWarehouse(req.params.id);
     if (!warehouse) {
@@ -60,8 +73,7 @@ const removeWarehouse = async (req, res) => {
     }
     return res.json({ message: 'Warehouse supprimé avec succès' });
   } catch (error) {
-    console.error('Erreur lors de la suppression du warehouse :', error);
-    return res.status(500).json({ message: 'Erreur lors de la suppression du warehouse' });
+    return next(error);
   }
 };
 

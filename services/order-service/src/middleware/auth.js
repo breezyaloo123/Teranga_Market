@@ -24,7 +24,11 @@ function authenticate(req, res, next) {
   try {
     // On n'accepte que l'algorithme attendu (HS256), pour éviter les jetons "alg: none".
     const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
-    req.user = { id: payload.sub, roles: Array.isArray(payload.roles) ? payload.roles : [] };
+    if (!payload.sub) {
+      logRefusal(req, 401, 'sujet absent');
+      return res.status(401).json({ error: 'unauthorized', message: 'Jeton invalide : sujet absent.' });
+    }
+    req.user = { id: String(payload.sub), roles: Array.isArray(payload.roles) ? payload.roles : [] };
     return next();
   } catch (err) {
     const reason = err.name === 'TokenExpiredError' ? 'jeton expiré' : 'jeton invalide';

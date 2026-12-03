@@ -38,6 +38,14 @@ app.use((req, res) => res.status(404).json({ error: 'not_found', message: 'Route
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   console.error(JSON.stringify({ time: new Date().toISOString(), level: 'error', message: err.message }));
+
+  if (err.code === '23503' || err.code === '23514' || err.code === '22P02') {
+    return res.status(400).json({ error: 'bad_request', message: 'Référence ou valeur métier invalide.' });
+  }
+  if (err.code === '23505') {
+    return res.status(409).json({ error: 'conflict', message: 'Cette ressource existe déjà.' });
+  }
+
   res.status(500).json({ error: 'internal_error', message: 'Erreur interne.' });
 });
 

@@ -4,7 +4,7 @@ const { requireRole } = require('../middleware/auth');
 const orderController = require('../controllers/orderController');
 
 const router = express.Router();
-const READERS = ['admin', 'analyst', 'logistics', 'service_account'];
+const READERS = ['admin', 'analyst', 'logistics', 'service_account', 'customer'];
 const WRITERS = ['admin', 'customer', 'service_account'];
 
 router.get('/', requireRole(...READERS), orderController.listOrders);

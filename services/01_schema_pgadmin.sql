@@ -201,7 +201,14 @@ CREATE TABLE users (
 CREATE TABLE roles (
   role_name text PRIMARY KEY
 );
-INSERT INTO roles VALUES ('admin'),('catalog_manager'),('analyst'),('logistics'),('service_account');
+INSERT INTO roles VALUES
+  ('admin'),
+  ('catalog_manager'),
+  ('analyst'),
+  ('logistics'),
+  ('service_account'),
+  ('customer')
+ON CONFLICT (role_name) DO NOTHING;
 
 CREATE TABLE user_roles (
   user_id   uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,

@@ -8,6 +8,7 @@ const cors = require('cors');
 const { ApolloServer } = require('@apollo/server');
 const { expressMiddleware } = require('@as-integrations/express4');
 const { ApolloServerPluginDrainHttpServer } = require('@apollo/server/plugin/drainHttpServer');
+const { GraphQLError } = require('graphql');
 
 // 2. Import de vos schémas et résolveurs GraphQL
 const typeDefs = require('./graphql/graphql');
@@ -21,6 +22,7 @@ const catalogRoutes = require('./routes/catalogRoutes');
 
 const connectDB = require('./config/db');
 const { connectPostgres } = require('./config/postgres');
+const { userFromAuthorization } = require('./middleware/auth');
 
 const app = express();
 const PORT = process.env.PORT || 5002;
@@ -30,6 +32,15 @@ const httpServer = http.createServer(app);
 
 app.use(cors());
 app.use(express.json());
+
+app.get('/health', async (_req, res) => {
+  try {
+    await connectPostgres();
+    return res.json({ status: 'ok', service: 'product-service' });
+  } catch {
+    return res.status(503).json({ status: 'degraded', service: 'product-service' });
+  }
+});
 
 // Routes REST existantes
 app.use('/api', catalogRoutes);       // Catalogue MongoDB
@@ -57,8 +68,35 @@ const startServer = async () => {
       '/graphql',
       cors(),
       express.json(),
-      expressMiddleware(server)
+      expressMiddleware(server, {
+        context: async ({ req }) => {
+          if (!req.headers.authorization) return { user: null };
+          try {
+            return { user: userFromAuthorization(req.headers.authorization) };
+          } catch {
+            throw new GraphQLError('Jeton JWT invalide ou expiré.', {
+              extensions: { code: 'UNAUTHENTICATED' },
+            });
+          }
+        },
+      })
     );
+
+    app.use((_req, res) => {
+      res.status(404).json({ error: 'not_found', message: 'Route inconnue.' });
+    });
+
+    // eslint-disable-next-line no-unused-vars
+    app.use((error, _req, res, _next) => {
+      console.error('Erreur Product Service :', error.message);
+      if (['23503', '23514', '22P02'].includes(error.code)) {
+        return res.status(400).json({ error: 'bad_request', message: 'Référence ou valeur métier invalide.' });
+      }
+      if (error.code === '23505') {
+        return res.status(409).json({ error: 'conflict', message: 'Cette ressource existe déjà.' });
+      }
+      return res.status(500).json({ error: 'internal_error', message: 'Erreur interne.' });
+    });
 
     // 5. Utiliser httpServer.listen au lieu de app.listen
     httpServer.listen(PORT, () => {

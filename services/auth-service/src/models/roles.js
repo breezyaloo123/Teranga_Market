@@ -1,32 +1,26 @@
 const { pool } = require('../config/postgres');
 
-const getAllRoles = async () => {
+async function getAllRoles() {
   const { rows } = await pool.query(
-    'SELECT id, name, description FROM auth.roles ORDER BY id'
+    'SELECT role_name FROM auth.roles ORDER BY role_name'
   );
   return rows;
-};
+}
 
-const createRole = async (name, description) => {
+async function createRole(roleName) {
   const { rows } = await pool.query(
-    'INSERT INTO auth.roles (name, description) VALUES ($1, $2) RETURNING id, name, description',
-    [name, description]
+    'INSERT INTO auth.roles (role_name) VALUES ($1) RETURNING role_name',
+    [roleName]
   );
   return rows[0];
-};
+}
 
-
-const deleteRole = async (id) => {
+async function deleteRole(roleName) {
   const { rows } = await pool.query(
-    'DELETE FROM auth.roles WHERE id = $1 RETURNING id, name, description',
-    [id]
+    'DELETE FROM auth.roles WHERE role_name = $1 RETURNING role_name',
+    [roleName]
   );
   return rows[0];
-};
+}
 
-
-module.exports = {
-  getAllRoles,
-  createRole,
-  deleteRole
-};
+module.exports = { getAllRoles, createRole, deleteRole };

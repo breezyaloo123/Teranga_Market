@@ -13,8 +13,11 @@ const listRoles = async (_req, res) => {
 
 const addRole = async (req, res) => {
     try {
-        const { name, description } = req.body;
-        const role = await createRole(name, description);
+        const roleName = req.body.role_name || req.body.name;
+        if (!roleName) {
+            return res.status(400).json({ error: 'bad_request', message: 'role_name est obligatoire.' });
+        }
+        const role = await createRole(roleName);
         return res.status(201).json(role);
     } catch (error) {
         console.error('Erreur lors de la création du rôle :', error);
@@ -24,8 +27,8 @@ const addRole = async (req, res) => {
 
 const removeRole = async (req, res) => {
     try {
-        const { id } = req.params;
-        const role = await deleteRole(id);
+        const { roleName } = req.params;
+        const role = await deleteRole(roleName);
         if (!role) {
             return res.status(404).json({ message: 'Rôle non trouvé' });
         }   
