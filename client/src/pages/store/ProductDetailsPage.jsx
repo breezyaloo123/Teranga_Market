@@ -1,7 +1,9 @@
 import { ArrowLeft, Bike, Check, Headphones, House, Package, ShoppingCart, Zap } from 'lucide-react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import LoadingState from '../../components/common/LoadingState.jsx';
+import useCart from '../../hooks/useCart.js';
 import useProduct from '../../hooks/useProduct.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
 
@@ -9,6 +11,8 @@ const categoryIcons = { Mobilité: Bike, Accessoires: Package, Maison: House, É
 
 export default function ProductDetailsPage() {
   const { productId } = useParams();
+  const { addProduct } = useCart();
+  const [wasAdded, setWasAdded] = useState(false);
   const { product, isLoading, error, retry, isValidProductId } = useProduct(productId);
 
   if (isLoading) {
@@ -61,6 +65,12 @@ export default function ProductDetailsPage() {
       ? 'Électrique'
       : 'Sans batterie';
 
+  const handleAddToCart = () => {
+    addProduct(product);
+    setWasAdded(true);
+    window.setTimeout(() => setWasAdded(false), 1600);
+  };
+
   return (
     <div className="container page-container product-details-page">
       <Link className="back-link" to="/produits"><ArrowLeft size={18} /> Retour au catalogue</Link>
@@ -83,8 +93,8 @@ export default function ProductDetailsPage() {
 
           <div className="availability"><Check size={18} /> Produit actif dans le catalogue</div>
           {attributes.electrique === true && <div className="product-note"><Zap size={18} /> Modèle électrique rechargeable</div>}
-          <button className="button button-primary product-cart-button" type="button" disabled title="Le panier sera développé à la prochaine étape">
-            <ShoppingCart size={19} /> Ajouter au panier — prochaine étape
+          <button className="button button-primary product-cart-button" type="button" onClick={handleAddToCart}>
+            <ShoppingCart size={19} /> {wasAdded ? 'Produit ajouté au panier' : 'Ajouter au panier'}
           </button>
         </div>
       </article>
