@@ -9,6 +9,7 @@ const { ApolloServer } = require('@apollo/server');
 const { expressMiddleware } = require('@as-integrations/express4');
 const { ApolloServerPluginDrainHttpServer } = require('@apollo/server/plugin/drainHttpServer');
 const { GraphQLError } = require('graphql');
+const { setupHttpMetrics } = require('../../../observability/metrics');
 
 // 2. Import de vos schémas et résolveurs GraphQL
 const typeDefs = require('./graphql/graphql');
@@ -26,6 +27,8 @@ const { userFromAuthorization } = require('./middleware/auth');
 
 const app = express();
 const PORT = process.env.PORT || 5002;
+
+setupHttpMetrics(app, 'product-service');
 
 // Création du serveur HTTP requis par Apollo Server pour un arrêt propre (graceful shutdown)
 const httpServer = http.createServer(app);

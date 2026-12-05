@@ -3,6 +3,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
+const { setupHttpMetrics } = require('../../../observability/metrics');
 
 const pool = require('./config/db');
 const { authenticate } = require('./middleware/auth');
@@ -15,6 +16,7 @@ if (!process.env.JWT_SECRET) {
 }
 
 const app = express();
+setupHttpMetrics(app, 'order-service');
 app.use(cors());
 app.use(express.json());
 app.use(morgan('combined'));
