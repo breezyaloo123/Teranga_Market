@@ -4,12 +4,18 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const dotenv = require('dotenv');
+const fs = require('fs');
+const YAML = require('yaml');
+const swaggerUi = require('swagger-ui-express');
 const { createProxyMiddleware } = require('http-proxy-middleware');
+const { setupHttpMetrics } = require('../../observability/metrics');
 
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
 const app = express();
 const port = Number(process.env.PORT || 5000);
+
+setupHttpMetrics(app, 'api-gateway');
 
 const services = {
   auth: process.env.AUTH_SERVICE_URL || 'http://localhost:5001',
@@ -18,12 +24,71 @@ const services = {
   payment: process.env.PAYMENT_SERVICE_URL || 'http://localhost:5004',
 };
 
+const openapiPath = path.resolve(__dirname, '..', 'openapi', 'teranga-market.yaml');
+const openapiDocument = YAML.parse(fs.readFileSync(openapiPath, 'utf8'));
+
+app.use(
+  '/docs',
+  helmet({ contentSecurityPolicy: false }),
+  swaggerUi.serve,
+  swaggerUi.setup(openapiDocument, {
+    customSiteTitle: 'Teranga Market — API',
+    swaggerOptions: {
+      displayRequestDuration: true,
+      persistAuthorization: true,
+    },
+  })
+);
+
 app.use(helmet());
 app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173' }));
 app.use(morgan('combined'));
 
+app.get('/openapi.json', (_req, res) => {
+  res.json(openapiDocument);
+});
+
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'api-gateway' });
+});
+
+// Santé agrégée de la plateforme pour l'onglet Observabilité.
+// Chaque service est interrogé en parallèle avec un délai maximal : un service lent ou arrêté
+// apparaît « down » au lieu de bloquer la réponse. Aucune valeur n'est simulée.
+const HEALTH_TIMEOUT_MS = 2000;
+
+async function probeService(name, baseUrl) {
+  const startedAt = Date.now();
+  try {
+    const response = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
+    const body = await response.json().catch(() => null);
+    return {
+      service: name,
+      status: response.ok && body?.status === 'ok' ? 'up' : 'degraded',
+      http_status: response.status,
+      latency_ms: Date.now() - startedAt,
+    };
+  } catch (error) {
+    return {
+      service: name,
+      status: 'down',
+      http_status: null,
+      latency_ms: Date.now() - startedAt,
+      reason: error.name === 'TimeoutError' ? 'timeout' : 'unreachable',
+    };
+  }
+}
+
+app.get('/v1/platform/health', async (_req, res) => {
+  const checks = await Promise.all(
+    Object.entries(services).map(([name, baseUrl]) => probeService(`${name}-service`, baseUrl))
+  );
+  const allUp = checks.every((check) => check.status === 'up');
+  res.status(allUp ? 200 : 503).json({
+    status: allUp ? 'ok' : 'degraded',
+    checked_at: new Date().toISOString(),
+    services: [{ service: 'api-gateway', status: 'up', http_status: 200, latency_ms: 0 }, ...checks],
+  });
 });
 
 function proxyTo(target, rewriteOriginalUrl = (url) => url) {
