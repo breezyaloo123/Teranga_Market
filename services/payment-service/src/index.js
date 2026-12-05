@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
 const dotenv = require('dotenv');
+const { setupHttpMetrics } = require('../../../observability/metrics');
 
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
@@ -17,6 +18,8 @@ if (!process.env.JWT_SECRET) {
 
 const app = express();
 const port = Number(process.env.PORT || 5004);
+
+setupHttpMetrics(app, 'payment-service');
 
 app.use(cors());
 app.use(express.json());

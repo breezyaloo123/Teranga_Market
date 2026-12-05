@@ -112,8 +112,166 @@ services:
       retries: 12
       start_period: 20s
 
+  # Création idempotente des quatre buckets du lakehouse.
+  lakehouse-init:
+    image: amazon/aws-cli:2.43.2
+    container_name: ecommerce-lakehouse-init
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:-teranga-local-access}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:-teranga-local-secret-change-before-production}
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        (aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket landing ||
+        aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket landing) &&
+        (aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket bronze ||
+        aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket bronze) &&
+        (aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket silver ||
+        aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket silver) &&
+        (aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket gold ||
+        aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket gold)
+    restart: "no"
+
+  # Prépare les volumes persistants utilisés par l'utilisateur non-root de Spark.
+  spark-permissions:
+    image: alpine:3.22
+    container_name: ecommerce-spark-permissions
+    user: root
+    volumes:
+      - spark-ivy:/opt/spark/.ivy2
+      - spark-checkpoints:/opt/spark/checkpoints
+    command: ["sh", "-c", "chown -R 185:185 /opt/spark/.ivy2 /opt/spark/checkpoints"]
+    restart: "no"
+
+  # Kafka -> Spark Structured Streaming -> tables Delta stockées dans RustFS.
+  spark-streaming:
+    image: apache/spark:4.0.2
+    container_name: ecommerce-spark-streaming
+    profiles: ["streaming"]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      lakehouse-init:
+        condition: service_completed_successfully
+      spark-permissions:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      KAFKA_TOPIC: market.orders
+      RUSTFS_ENDPOINT: http://rustfs:9000
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-teranga-local-access}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-teranga-local-secret-change-before-production}
+      CHECKPOINT_ROOT: /opt/spark/checkpoints/orders
+      SPARK_LOG_LEVEL: WARN
+    ports:
+      - "127.0.0.1:4040:4040"
+    volumes:
+      - ./streaming/spark:/opt/teranga/spark:ro
+      - spark-ivy:/opt/spark/.ivy2
+      - spark-checkpoints:/opt/spark/checkpoints
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - local[2]
+      - --conf
+      - spark.jars.ivy=/opt/spark/.ivy2
+      - --conf
+      - spark.executor.heartbeatInterval=120s
+      - --conf
+      - spark.network.timeout=600s
+      - --conf
+      - spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension
+      - --conf
+      - spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog
+      - --packages
+      - org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.2,io.delta:delta-spark_2.13:4.0.1,org.apache.hadoop:hadoop-aws:3.4.1
+      - /opt/teranga/spark/order_stream.py
+    restart: unless-stopped
+
+  # Outil ponctuel de lecture et de contrôle des tables Delta.
+  spark-verify:
+    image: apache/spark:4.0.2
+    profiles: ["tools"]
+    depends_on:
+      lakehouse-init:
+        condition: service_completed_successfully
+      spark-permissions:
+        condition: service_completed_successfully
+    environment:
+      RUSTFS_ENDPOINT: http://rustfs:9000
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-teranga-local-access}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-teranga-local-secret-change-before-production}
+      VERIFY_ORDER_ID: ${VERIFY_ORDER_ID:-}
+    volumes:
+      - ./streaming/spark:/opt/teranga/spark:ro
+      - spark-ivy:/opt/spark/.ivy2
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - local[2]
+      - --conf
+      - spark.jars.ivy=/opt/spark/.ivy2
+      - --conf
+      - spark.executor.heartbeatInterval=120s
+      - --conf
+      - spark.network.timeout=600s
+      - --conf
+      - spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension
+      - --conf
+      - spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog
+      - --packages
+      - io.delta:delta-spark_2.13:4.0.1,org.apache.hadoop:hadoop-aws:3.4.1
+      - /opt/teranga/spark/verify_stream.py
+    restart: "no"
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    container_name: ecommerce-prometheus
+    profiles: ["observability"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    container_name: ecommerce-grafana
+    profiles: ["observability"]
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-teranga-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   mongo-data:
   kafka-data:
   rustfs-data:
+  spark-ivy:
+  spark-checkpoints:
+  prometheus-data:
+  grafana-data:

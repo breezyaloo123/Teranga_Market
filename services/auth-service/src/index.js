@@ -4,6 +4,7 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 const morgan = require('morgan');
 const path = require('path');
+const { setupHttpMetrics } = require('../../../observability/metrics');
 
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
@@ -15,6 +16,8 @@ const { connectPostgres } = require('./config/postgres');
 
 const app = express();
 const PORT = process.env.PORT || 5001;
+
+setupHttpMetrics(app, 'auth-service');
 
 if (!process.env.JWT_SECRET) {
   console.error('JWT_SECRET manque : renseignez-le dans le fichier .env.');
