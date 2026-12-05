@@ -307,6 +307,53 @@ npm run lakehouse:verify
 
 La commande de vérification relit les objets stockés et contrôle leur contenu. Elle ne génère pas de données fictives.
 
+#### Traitement distribué Spark et tables Delta
+
+Le pipeline complet demandé par l'énoncé est disponible dans `streaming/spark/`. Il lit `market.orders` avec Spark Structured Streaming, applique validation, fenêtre, watermark et état, puis écrit quatre tables Delta dans RustFS :
+
+```text
+landing/raw -> bronze/staging -> silver/curated -> gold/consumption
+```
+
+Lancez-le et contrôlez les résultats avec :
+
+```bash
+npm run spark:up
+npm run spark:logs
+npm run spark:verify
+```
+
+Les offsets Kafka et l'état Spark sont persistés dans `spark-checkpoints`, ce qui permet de démontrer une reprise après redémarrage. Le guide pédagogique et le protocole de test se trouvent dans `streaming/spark/README.md`.
+
+#### Observabilité Prometheus et Grafana
+
+Les cinq applications Node exposent maintenant `/metrics`. Prometheus les collecte toutes les cinq secondes et Grafana fournit un dashboard préconfiguré avec disponibilité, débit, latence p95, erreurs 5xx, mémoire et requêtes en cours.
+
+Après avoir démarré les applications avec `npm run dev`, lancez :
+
+```bash
+npm run observability:up
+npm run observability:status
+```
+
+Prometheus est accessible sur `http://localhost:9090/targets` et Grafana sur `http://localhost:3000`. Le guide complet se trouve dans `observability/README.md`.
+
+#### Documentation OpenAPI et Swagger
+
+La surface REST exposée par la Gateway est décrite dans `api-gateway/openapi/teranga-market.yaml`. Lorsque la Gateway est démarrée, l'interface interactive est disponible sur :
+
+```text
+http://localhost:5000/docs/
+```
+
+Le contrat brut est également accessible sur `http://localhost:5000/openapi.json`. Vérifiez le fichier avant une démonstration avec :
+
+```bash
+npm run openapi:validate
+```
+
+Dans Swagger, utilisez `POST /v1/auth/login`, copiez `access_token`, puis cliquez sur **Authorize** pour tester les routes protégées.
+
 ### 3. Lancer tous les services simultanément :
 ```bash
 npm run dev

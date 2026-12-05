@@ -1,11 +1,18 @@
-import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import LoadingState from '../../components/common/LoadingState.jsx';
 import PageIntro from '../../components/common/PageIntro.jsx';
+import ProductForm from '../../components/admin/ProductForm.jsx';
+import useAuth from '../../hooks/useAuth.js';
+import { hasAnyRole } from '../../utils/roles.js';
 import useProducts from '../../hooks/useProducts.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
+
+// Mêmes rôles que le resolver GraphQL (requireCatalogWriter) : l'interface masque les boutons,
+// mais c'est le serveur qui refuse réellement une écriture non autorisée.
+const CATALOG_WRITERS = ['admin', 'catalog_manager'];
 
 const attributeLabels = {
   couleur: 'Couleur',
@@ -43,6 +50,23 @@ export default function AdminProductsPage() {
   const { products, isLoading, error, retry } = useProducts({ status: null });
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const { user } = useAuth();
+  const canWrite = hasAnyRole(user, CATALOG_WRITERS);
+  // null = pas de formulaire ; 'new' = création ; un objet produit = modification.
+  const [editing, setEditing] = useState(null);
+  const [notice, setNotice] = useState('');
+
+  const handleSaved = (saved, isEdit) => {
+    setEditing(null);
+    setNotice(`Produit #${saved.product_id} ${isEdit ? 'modifié' : 'créé'} dans MongoDB.`);
+    retry(); // on relit le catalogue depuis le serveur au lieu de bricoler la liste locale
+  };
+
+  const openForm = (target) => {
+    setNotice('');
+    setEditing(target);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const statuses = useMemo(
     () => [...new Set(products.map((product) => product.status).filter(Boolean))],
@@ -78,10 +102,27 @@ export default function AdminProductsPage() {
       <PageIntro
         eyebrow="Catalogue"
         title="Catalogue produits"
-        description="Consultez les produits enregistrés dans MongoDB. Les actions d’écriture seront ajoutées après la sécurisation JWT et la validation des rôles."
+        description="Produits enregistrés dans MongoDB, lus et modifiés via GraphQL (mutations createProduct et updateProduct)."
       >
-        <span className="admin-readonly-badge">Lecture seule</span>
+        {canWrite ? (
+          <button className="button button-primary" type="button" onClick={() => openForm('new')} disabled={editing !== null}>
+            <Plus size={18} aria-hidden="true" /> Nouveau produit
+          </button>
+        ) : (
+          <span className="admin-readonly-badge">Lecture seule pour votre rôle</span>
+        )}
       </PageIntro>
+
+      {notice && <p className="form-message form-message-success" role="status">{notice}</p>}
+
+      {editing !== null && (
+        <ProductForm
+          key={editing === 'new' ? 'new' : editing.product_id}
+          product={editing === 'new' ? null : editing}
+          onSaved={handleSaved}
+          onCancel={() => setEditing(null)}
+        />
+      )}
 
       <section className="admin-catalog-context" aria-label="Périmètre des données affichées">
         <div className="admin-catalog-source">
@@ -89,7 +130,7 @@ export default function AdminProductsPage() {
           <span>MongoDB via GraphQL</span>
         </div>
         <p>Les produits dont le nom commence par [DÉMO] sont des données synthétiques locales, jamais des données commerciales réelles.</p>
-        <p>Le stock est conservé dans PostgreSQL et sera affiché après connexion de l’API Stock. Aucune quantité fictive n’est utilisée.</p>
+        <p>Le stock est conservé dans PostgreSQL (schéma inventory) : il est présenté dans l’onglet Logistique. Aucune quantité fictive n’est utilisée.</p>
       </section>
 
       {isLoading ? (
@@ -153,6 +194,7 @@ export default function AdminProductsPage() {
                 <span>Statut</span>
                 <span>Attributs</span>
                 <span>Stock</span>
+                <span>{canWrite ? 'Actions' : ''}</span>
               </div>
 
               <div className="admin-products-list">
@@ -198,7 +240,14 @@ export default function AdminProductsPage() {
                         )}
                       </div>
                       <div className="admin-product-field" data-label="Stock">
-                        <span className="admin-stock-pending">API à connecter</span>
+                        <Link className="admin-inline-link" to="/admin/logistique">Voir la logistique</Link>
+                      </div>
+                      <div className="admin-product-field" data-label={canWrite ? 'Actions' : ''}>
+                        {canWrite && (
+                          <button className="admin-row-action" type="button" onClick={() => openForm(product)} disabled={editing !== null}>
+                            <Pencil size={16} aria-hidden="true" /> Modifier
+                          </button>
+                        )}
                       </div>
                     </article>
                   );
