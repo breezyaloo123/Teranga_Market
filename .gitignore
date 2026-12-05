@@ -13,6 +13,9 @@ dist/
 build/
 data/
 
+# Dossier de transfert local (captures d'équipe, énoncé) : ne pas publier
+docs/handoff/
+
 # Système & IDE
 .DS_Store
 .vscode/

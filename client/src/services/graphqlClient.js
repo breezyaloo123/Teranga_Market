@@ -7,11 +7,12 @@ export class GraphQLRequestError extends Error {
     super(message);
     this.name = 'GraphQLRequestError';
     this.status = options.status;
+    this.code = options.code;
     this.cause = options.cause;
   }
 }
 
-export async function graphqlRequest(query, { variables = {}, signal } = {}) {
+export async function graphqlRequest(query, { variables = {}, signal, token } = {}) {
   let response;
 
   try {
@@ -20,6 +21,8 @@ export async function graphqlRequest(query, { variables = {}, signal } = {}) {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
+        // Les lectures du catalogue sont publiques ; les mutations exigent le JWT de l'équipe Market.
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ query, variables }),
       signal,
@@ -46,7 +49,10 @@ export async function graphqlRequest(query, { variables = {}, signal } = {}) {
 
   if (!response.ok || payload.errors?.length) {
     const message = payload.errors?.map((item) => item.message).join(' ') || 'La requête GraphQL a échoué.';
-    throw new GraphQLRequestError(message, { status: response.status });
+    throw new GraphQLRequestError(message, {
+      status: response.status,
+      code: payload.errors?.[0]?.extensions?.code,
+    });
   }
 
   if (!payload.data) {

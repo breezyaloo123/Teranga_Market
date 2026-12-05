@@ -2,10 +2,12 @@ import { Menu, ShoppingBag, ShoppingCart, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import useCart from '../../hooks/useCart.js';
+import useAuth from '../../hooks/useAuth.js';
 
 export default function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { itemCount } = useCart();
+  const { isAuthenticated } = useAuth();
 
   const closeMenu = () => setIsMenuOpen(false);
 
@@ -32,7 +34,7 @@ export default function Header() {
           <NavLink to="/produits" onClick={closeMenu}>Produits</NavLink>
           <NavLink to="/admin" onClick={closeMenu}>Administration</NavLink>
           <NavLink className="nav-icon-link" to="/connexion" onClick={closeMenu}>
-            <UserRound size={19} /> Compte
+            <UserRound size={19} /> {isAuthenticated ? 'Mon compte' : 'Compte'}
           </NavLink>
           <NavLink className="nav-icon-link cart-link" to="/panier" onClick={closeMenu} aria-label={`Panier, ${itemCount} article${itemCount !== 1 ? 's' : ''}`}>
             <ShoppingCart size={19} /> Panier <span className="cart-count" aria-hidden="true">{itemCount}</span>
