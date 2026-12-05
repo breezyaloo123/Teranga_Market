@@ -1,0 +1,1125 @@
+openapi: 3.1.0
+info:
+  title: Teranga Market API
+  version: 1.0.0
+  description: |
+    Documentation de la surface REST réellement exposée par l'API Gateway.
+
+    Parcours principal de démonstration :
+    1. consulter le catalogue sans jeton ;
+    2. se connecter avec `POST /v1/auth/login` ;
+    3. utiliser `access_token` avec le bouton **Authorize** ;
+    4. créer une commande avec `POST /v1/orders` ;
+    5. vérifier les réponses 401 sans jeton et 403 pour la ressource d'un autre client.
+servers:
+  - url: http://localhost:5000
+    description: API Gateway locale
+tags:
+  - name: Système
+  - name: Authentification
+  - name: Catalogue
+  - name: Inventaire
+  - name: Commandes
+  - name: Paiements
+  - name: GraphQL
+
+paths:
+  /health:
+    get:
+      tags: [Système]
+      summary: Santé de la Gateway
+      operationId: gatewayHealth
+      security: []
+      responses:
+        "200":
+          description: Gateway disponible
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /v1/platform/health:
+    get:
+      tags: [Système]
+      summary: Santé agrégée de tous les microservices
+      description: >
+        La Gateway interroge le /health de chaque service en parallèle, avec un délai maximal de 2 s par service.
+        Un service lent ou arrêté est signalé « down » (raison timeout ou unreachable) ; aucune valeur n'est simulée.
+      operationId: platformHealth
+      security: []
+      responses:
+        "200":
+          description: Tous les services répondent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformHealth"
+        "503":
+          description: Au moins un service est dégradé ou injoignable (le détail par service est renvoyé)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformHealth"
+
+  /v1/auth/login:
+    post:
+      tags: [Authentification]
+      summary: Obtenir un JWT
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            example:
+              email: customer.a@teranga.local
+              password: "<mot-de-passe-démo>"
+      responses:
+        "200":
+          description: Authentification réussie
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/auth/me:
+    get:
+      tags: [Authentification]
+      summary: Profil de l'utilisateur connecté
+      operationId: currentUser
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Profil et rôles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/products:
+    get:
+      tags: [Catalogue]
+      summary: Lister le catalogue public
+      operationId: listProducts
+      security: []
+      responses:
+        "200":
+          description: Produits MongoDB
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Product"
+    post:
+      tags: [Catalogue]
+      summary: Créer un produit
+      description: Rôles autorisés — `admin`, `catalog_manager`.
+      operationId: createProduct
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductInput"
+      responses:
+        "201":
+          description: Produit créé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/products/{productId}:
+    parameters:
+      - $ref: "#/components/parameters/ProductId"
+    get:
+      tags: [Catalogue]
+      summary: Lire un produit public
+      operationId: getProduct
+      security: []
+      responses:
+        "200":
+          description: Produit trouvé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Catalogue]
+      summary: Modifier un produit
+      description: Rôles autorisés — `admin`, `catalog_manager`.
+      operationId: updateProduct
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductInput"
+      responses:
+        "200":
+          description: Produit modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Catalogue]
+      summary: Supprimer un produit
+      description: Rôles autorisés — `admin`, `catalog_manager`.
+      operationId: deleteProduct
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Produit supprimé
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/stocks:
+    get:
+      tags: [Inventaire]
+      summary: Lister les stocks
+      operationId: listStocks
+      security: []
+      responses:
+        "200":
+          description: Stocks par produit et entrepôt
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Stock"
+    post:
+      tags: [Inventaire]
+      summary: Créer une ligne de stock
+      description: Rôles autorisés — `admin`, `logistics`, `service_account`.
+      operationId: createStock
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockInput"
+      responses:
+        "201":
+          description: Stock créé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stock"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/stocks/{productId}/{warehouseId}:
+    parameters:
+      - $ref: "#/components/parameters/ProductIdString"
+      - $ref: "#/components/parameters/WarehouseId"
+    get:
+      tags: [Inventaire]
+      summary: Lire une ligne de stock
+      operationId: getStock
+      security: []
+      responses:
+        "200":
+          description: Stock trouvé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stock"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Inventaire]
+      summary: Modifier les quantités
+      description: Rôles autorisés — `admin`, `logistics`, `service_account`.
+      operationId: updateStock
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockQuantities"
+      responses:
+        "200":
+          description: Stock modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stock"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Inventaire]
+      summary: Supprimer une ligne de stock
+      description: Rôles autorisés — `admin`, `logistics`, `service_account`.
+      operationId: deleteStock
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Stock supprimé
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/warehouses:
+    get:
+      tags: [Inventaire]
+      summary: Lister les entrepôts
+      operationId: listWarehouses
+      security: []
+      responses:
+        "200":
+          description: Entrepôts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Warehouse"
+    post:
+      tags: [Inventaire]
+      summary: Créer un entrepôt
+      description: Rôles autorisés — `admin`, `logistics`, `service_account`.
+      operationId: createWarehouse
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WarehouseInput"
+      responses:
+        "201":
+          description: Entrepôt créé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Warehouse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/warehouses/{warehouseId}:
+    parameters:
+      - $ref: "#/components/parameters/WarehouseId"
+    get:
+      tags: [Inventaire]
+      summary: Lire un entrepôt
+      operationId: getWarehouse
+      security: []
+      responses:
+        "200":
+          description: Entrepôt trouvé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Warehouse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Inventaire]
+      summary: Modifier un entrepôt
+      description: Rôles autorisés — `admin`, `logistics`, `service_account`.
+      operationId: updateWarehouse
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WarehouseUpdate"
+      responses:
+        "200":
+          description: Entrepôt modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Warehouse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Inventaire]
+      summary: Supprimer un entrepôt
+      description: Rôles autorisés — `admin`, `logistics`, `service_account`.
+      operationId: deleteWarehouse
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Entrepôt supprimé
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/orders:
+    get:
+      tags: [Commandes]
+      summary: Lister les commandes autorisées
+      description: |
+        Rôles autorisés — `admin`, `analyst`, `logistics`, `service_account`, `customer`.
+        Un customer ne voit que ses propres commandes, même si `customer_id` est fourni.
+      operationId: listOrders
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/OrderStatus"
+        - name: customer_id
+          in: query
+          description: Filtre réservé aux rôles métier ; ignoré pour un customer.
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Page de commandes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Commandes]
+      summary: Créer une commande
+      description: |
+        Rôles autorisés — `admin`, `customer`, `service_account`.
+        Pour un customer, le client est toujours dérivé du `sub` du JWT ; un `customer_id` fourni dans le JSON est ignoré.
+      operationId: createOrder
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderInput"
+            example:
+              order_id: DEMO-SWAGGER-001
+              customer_id: valeur-ignorée-pour-customer
+              store_id: STORE-01
+              channel_id: WEB
+              payment_type: credit_card
+              total_cents: 129900
+              items:
+                - product_id: 1001
+                  quantity: 1
+                  unit_price_cents: 129900
+      responses:
+        "201":
+          description: Commande créée et événement Kafka publié
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, order]
+                properties:
+                  message:
+                    type: string
+                  order:
+                    $ref: "#/components/schemas/Order"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/orders/{orderId}:
+    get:
+      tags: [Commandes]
+      summary: Lire une commande
+      description: Un customer reçoit 403 si la commande appartient à un autre client.
+      operationId: getOrder
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: Commande et lignes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/payments:
+    get:
+      tags: [Paiements]
+      summary: Lister les paiements autorisés
+      description: Rôles autorisés — `admin`, `analyst`, `service_account`, `customer`. Un customer ne voit que ses paiements.
+      operationId: listPayments
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Paiements
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Payment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Paiements]
+      summary: Enregistrer un paiement
+      description: Rôles autorisés — `admin`, `service_account`.
+      operationId: createPayment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentInput"
+      responses:
+        "201":
+          description: Paiement créé et statut de la commande mis à jour
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/payments/{paymentId}:
+    get:
+      tags: [Paiements]
+      summary: Lire un paiement
+      operationId: getPayment
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+      responses:
+        "200":
+          description: Paiement trouvé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/payments/{paymentId}/status:
+    patch:
+      tags: [Paiements]
+      summary: Modifier le statut d'un paiement
+      description: Rôles autorisés — `admin`, `service_account`.
+      operationId: updatePaymentStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentStatusInput"
+      responses:
+        "200":
+          description: Paiement modifié
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /graphql:
+    post:
+      tags: [GraphQL]
+      summary: Exécuter une opération GraphQL
+      description: Les queries catalogue sont publiques. Les mutations exigent `admin` ou `catalog_manager`.
+      operationId: graphql
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GraphQLRequest"
+            example:
+              query: 'query { products(status: "active") { product_id name price_cents } }'
+      responses:
+        "200":
+          description: Réponse GraphQL, y compris pour les erreurs métier GraphQL
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT HS256 retourné par `POST /v1/auth/login`.
+
+  parameters:
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema:
+        type: integer
+      example: 1001
+    ProductIdString:
+      name: productId
+      in: path
+      required: true
+      schema:
+        type: string
+      example: "1001"
+    WarehouseId:
+      name: warehouseId
+      in: path
+      required: true
+      schema:
+        type: string
+      example: WH-001
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,80}$'
+      example: DEMO-001
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: Données ou paramètres invalides
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: JWT absent, invalide ou expiré
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: Utilisateur authentifié sans le rôle ou la propriété requis
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Ressource introuvable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: Ressource déjà existante
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Health:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: api-gateway
+
+    PlatformHealth:
+      type: object
+      required: [status, checked_at, services]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        checked_at:
+          type: string
+          format: date-time
+        services:
+          type: array
+          items:
+            type: object
+            required: [service, status, latency_ms]
+            properties:
+              service:
+                type: string
+                example: order-service
+              status:
+                type: string
+                enum: [up, degraded, down]
+              http_status:
+                type: [integer, "null"]
+              latency_ms:
+                type: integer
+              reason:
+                type: string
+                enum: [timeout, unreachable]
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          example: unauthorized
+        message:
+          type: string
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+
+    LoginResponse:
+      type: object
+      required: [access_token, token_type, expires_in, user]
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          const: Bearer
+        expires_in:
+          type: string
+          example: 60m
+        user:
+          $ref: "#/components/schemas/User"
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        email:
+          type: string
+          format: email
+        is_active:
+          type: boolean
+        roles:
+          type: array
+          items:
+            type: string
+
+    ProductAttributes:
+      type: object
+      additionalProperties: true
+      properties:
+        couleur:
+          type: string
+        vitesse:
+          type: integer
+        electrique:
+          type: boolean
+
+    ProductInput:
+      type: object
+      required: [product_id, name, category, price_cents]
+      properties:
+        product_id:
+          type: integer
+        name:
+          type: string
+        category:
+          type: string
+        price_cents:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          default: active
+        attributes:
+          $ref: "#/components/schemas/ProductAttributes"
+
+    Product:
+      allOf:
+        - $ref: "#/components/schemas/ProductInput"
+        - type: object
+          properties:
+            _id:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+
+    StockQuantities:
+      type: object
+      required: [quantity_on_hand]
+      properties:
+        quantity_on_hand:
+          type: integer
+          minimum: 0
+        quantity_reserved:
+          type: integer
+          minimum: 0
+
+    StockInput:
+      allOf:
+        - type: object
+          required: [product_id, warehouse_id]
+          properties:
+            product_id:
+              type: string
+            warehouse_id:
+              type: string
+        - $ref: "#/components/schemas/StockQuantities"
+
+    Stock:
+      allOf:
+        - $ref: "#/components/schemas/StockInput"
+        - type: object
+          properties:
+            updated_at:
+              type: string
+              format: date-time
+
+    WarehouseUpdate:
+      type: object
+      required: [name, city, state, capacity_units]
+      properties:
+        name:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        capacity_units:
+          type: integer
+          minimum: 1
+
+    WarehouseInput:
+      allOf:
+        - type: object
+          required: [warehouse_id]
+          properties:
+            warehouse_id:
+              type: string
+        - $ref: "#/components/schemas/WarehouseUpdate"
+
+    Warehouse:
+      allOf:
+        - $ref: "#/components/schemas/WarehouseInput"
+
+    OrderStatus:
+      type: string
+      enum: [pending, paid, preparing, payment_failed, delivered, cancelled]
+
+    OrderItemInput:
+      type: object
+      required: [product_id, quantity, unit_price_cents]
+      properties:
+        order_item_id:
+          type: string
+        product_id:
+          oneOf:
+            - type: integer
+            - type: string
+        quantity:
+          type: integer
+          minimum: 1
+        unit_price_cents:
+          type: integer
+          minimum: 0
+        item_discount_cents:
+          type: integer
+          minimum: 0
+          default: 0
+
+    OrderInput:
+      type: object
+      required: [total_cents, items]
+      properties:
+        order_id:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,80}$'
+        customer_id:
+          type: string
+          description: Ignoré lorsque le JWT contient le rôle customer.
+        store_id:
+          type: string
+          default: STORE-01
+        channel_id:
+          type: string
+          default: WEB
+        payment_type:
+          type: string
+          default: credit_card
+        total_cents:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItemInput"
+
+    OrderItem:
+      allOf:
+        - $ref: "#/components/schemas/OrderItemInput"
+        - type: object
+          properties:
+            promo_id:
+              type: string
+              nullable: true
+            line_total_cents:
+              type: integer
+
+    Order:
+      type: object
+      properties:
+        order_id:
+          type: string
+        customer_id:
+          type: string
+        order_date:
+          type: string
+          format: date
+        store_id:
+          type: string
+        channel_id:
+          type: string
+        payment_type:
+          type: string
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        total_cents:
+          type: integer
+        discount_cents:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+
+    OrderPage:
+      type: object
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Order"
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    PaymentStatus:
+      type: string
+      enum: [authorized, captured, failed, refunded]
+
+    PaymentStatusInput:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        failure_reason:
+          type: string
+          description: Obligatoire si status vaut `failed`.
+
+    PaymentInput:
+      allOf:
+        - type: object
+          required: [order_id, method]
+          properties:
+            order_id:
+              type: string
+            method:
+              type: string
+              example: credit_card
+        - $ref: "#/components/schemas/PaymentStatusInput"
+
+    Payment:
+      type: object
+      properties:
+        payment_id:
+          type: string
+          format: uuid
+        order_id:
+          type: string
+        amount_cents:
+          type: integer
+        method:
+          type: string
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        failure_reason:
+          type: [string, "null"]
+        customer_id:
+          type: string
+        order_date:
+          type: string
+          format: date
+        created_at:
+          type: string
+          format: date-time
+
+    GraphQLRequest:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+        variables:
+          type: object
+          additionalProperties: true
+        operationName:
+          type: [string, "null"]

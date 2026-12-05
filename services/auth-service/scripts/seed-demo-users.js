@@ -24,6 +24,16 @@ const demoUsers = [
   },
 ];
 
+// Comptes [DÉMO] de l'équipe Market : un par rôle de la matrice RBAC de l'énoncé.
+// Clients ≠ utilisateurs : ces comptes n'ont pas de ligne dans orders.customers.
+const staffPassword = process.env.DEMO_STAFF_PASSWORD || password;
+const demoStaff = [
+  { id: '33333333-3333-4333-8333-333333333333', email: 'admin@teranga.local', role: 'admin' },
+  { id: '44444444-4444-4444-8444-444444444444', email: 'catalog@teranga.local', role: 'catalog_manager' },
+  { id: '55555555-5555-4555-8555-555555555555', email: 'analyst@teranga.local', role: 'analyst' },
+  { id: '66666666-6666-4666-8666-666666666666', email: 'logistics@teranga.local', role: 'logistics' },
+];
+
 async function seed() {
   const pool = new Pool({ connectionString: databaseUrl });
   const client = await pool.connect();
@@ -80,10 +90,35 @@ async function seed() {
       `, [user.id, user.city, user.state]);
     }
 
+    const staffPasswordHash = await bcrypt.hash(staffPassword, 10);
+    for (const staff of demoStaff) {
+      await client.query(`
+        INSERT INTO auth.roles (role_name)
+        VALUES ($1)
+        ON CONFLICT (role_name) DO NOTHING
+      `, [staff.role]);
+
+      await client.query(`
+        INSERT INTO auth.users (user_id, email, password_hash, is_active)
+        VALUES ($1, $2, $3, true)
+        ON CONFLICT (user_id) DO UPDATE SET
+          email = EXCLUDED.email,
+          password_hash = EXCLUDED.password_hash,
+          is_active = true
+      `, [staff.id, staff.email, staffPasswordHash]);
+
+      await client.query(`
+        INSERT INTO auth.user_roles (user_id, role_name)
+        VALUES ($1, $2)
+        ON CONFLICT (user_id, role_name) DO NOTHING
+      `, [staff.id, staff.role]);
+    }
+
     await client.query('COMMIT');
     console.log('Données [DÉMO] créées ou actualisées :');
-    demoUsers.forEach((user) => console.log(`- ${user.email}`));
-    console.log(`Mot de passe [DÉMO] : ${password}`);
+    demoUsers.forEach((user) => console.log(`- ${user.email} (customer)`));
+    demoStaff.forEach((staff) => console.log(`- ${staff.email} (${staff.role})`));
+    console.log('Mots de passe : variables DEMO_CUSTOMER_PASSWORD et DEMO_STAFF_PASSWORD (par défaut, le mot de passe client [DÉMO]).');
   } catch (error) {
     await client.query('ROLLBACK');
     console.error('Échec du seed [DÉMO] :', error.message);
