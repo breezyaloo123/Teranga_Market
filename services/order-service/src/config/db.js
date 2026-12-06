@@ -1,20 +1,32 @@
-// Connexion à PostgreSQL avec le compte du service (svc_orders), jamais postgres/market_admin.
-const { Pool, types } = require('pg');
+'use strict';
+const { Pool } = require('pg');
 
-// Par défaut, pg renvoie les DATE en objet Date JavaScript (décalage possible d'un jour
-// à cause du fuseau horaire) et les bigint en texte. On veut des valeurs fidèles au contrat :
-// - DATE (oid 1082) -> texte "aaaa-mm-jj"
-// - bigint (oid 20) -> nombre (nos montants en centimes restent très inférieurs à 2^53)
-types.setTypeParser(1082, (value) => value);
-types.setTypeParser(20, (value) => parseInt(value, 10));
-
+// Un rôle SQL dédié et un search_path limité au schéma du service (voir .env).
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
   port: Number(process.env.DB_PORT || 5432),
-  database: process.env.DB_NAME || 'ecommerce_db',
-  user: process.env.DB_USER || 'svc_orders',
+  database: process.env.DB_NAME || 'market',
+  user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
+  options: `-c search_path=${process.env.DB_SCHEMA}`,
   max: 10,
+  connectionTimeoutMillis: 3000,
 });
 
-module.exports = pool;
+// Transaction : tout ou rien.
+async function withTx(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { pool, withTx };

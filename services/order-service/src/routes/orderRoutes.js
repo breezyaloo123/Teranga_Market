@@ -1,12 +1,13 @@
-// Les routes relient une adresse, les rôles autorisés (matrice des droits) et un contrôleur.
-const express = require('express');
-const { requireRole } = require('../middleware/auth');
-const orderController = require('../controllers/orderController');
+'use strict';
+const router = require('express').Router();
+const c = require('../controllers/orderController');
+const { authenticate, requireRole } = require('../middleware/authenticate');
+const { asyncHandler } = require('../utils/HttpError');
 
-const router = express.Router();
-const READERS = ['admin', 'analyst', 'logistics', 'service_account'];
+router.use(authenticate);
 
-router.get('/', requireRole(...READERS), orderController.listOrders);
-router.get('/:orderId', requireRole(...READERS), orderController.getOrder);
+router.post('/orders', requireRole('admin', 'service_account'), asyncHandler(c.createOrder));
+router.get('/orders', requireRole('admin', 'analyst', 'logistics', 'service_account'), asyncHandler(c.listOrders));
+router.get('/orders/:orderId', requireRole('admin', 'analyst', 'logistics', 'service_account'), asyncHandler(c.getOrder));
 
 module.exports = router;

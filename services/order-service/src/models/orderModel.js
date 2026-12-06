@@ -1,40 +1,52 @@
-// Le modèle ne contient que le SQL. Toutes les valeurs passent par des paramètres ($1, $2...)
-// et jamais collées dans le texte de la requête : c'est ce qui bloque l'injection SQL.
-const pool = require('../config/db');
+'use strict';
+const { pool, withTx } = require('../config/db');
 
-const ORDER_COLUMNS = `order_id, customer_id, order_date, store_id, channel_id, payment_type,
-                       status, total_cents, discount_cents, created_at`;
+// Commande + lignes dans une seule transaction. line_total_cents est une colonne générée : on ne l'insère pas.
+async function insertWithItems(order, lines) {
+  await withTx(async (c) => {
+    await c.query(
+      `INSERT INTO orders (order_id, customer_id, order_date, store_id, channel_id, payment_type, status, total_cents)
+       VALUES ($1,$2,$3,$4,$5,$6,'pending',$7)`,
+      [order.id, order.customer_id, order.date, order.store_id, order.channel_id, order.payment_type, order.total]);
+    for (const l of lines) {
+      await c.query(
+        `INSERT INTO order_items (order_item_id, order_id, order_date, product_id, quantity, unit_price_cents)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [l.id, order.id, order.date, l.product_id, l.quantity, l.unit]);
+    }
+  });
+}
 
-async function listOrders({ status, customerId, from, to, limit, offset }) {
-  const conditions = [];
+// order_date dans le WHERE : PostgreSQL ne lit que la bonne partition
+const setStatus = (orderId, orderDate, status) =>
+  pool.query('UPDATE orders SET status = $3 WHERE order_id = $1 AND order_date = $2', [orderId, orderDate, status]);
+
+async function list({ status, customer_id: customerId, store_id: storeId, from, to, limit, offset }) {
+  const where = [];
   const params = [];
-  // On n'ajoute une condition que si le filtre est présent : un filtre de date simple
-  // permet à PostgreSQL de ne lire que les bonnes partitions (années).
-  if (status)     { params.push(status);     conditions.push(`status = $${params.length}`); }
-  if (customerId) { params.push(customerId); conditions.push(`customer_id = $${params.length}`); }
-  if (from)       { params.push(from);       conditions.push(`order_date >= $${params.length}`); }
-  if (to)         { params.push(to);         conditions.push(`order_date <= $${params.length}`); }
-  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const add = (sql, v) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)); };
+  if (status) add('status = ?', status);
+  if (customerId) add('customer_id = ?', customerId);
+  if (storeId) add('store_id = ?', storeId);
+  if (from) add('order_date >= ?', from);
+  if (to) add('order_date <= ?', to);
   params.push(limit, offset);
-  const sql = `SELECT ${ORDER_COLUMNS} FROM orders.orders ${where}
-               ORDER BY order_date DESC, created_at DESC, order_id DESC
-               LIMIT $${params.length - 1} OFFSET $${params.length}`;
-  const { rows } = await pool.query(sql, params);
+  const { rows } = await pool.query(
+    `SELECT order_id, customer_id, store_id, channel_id, order_date, status, total_cents, discount_cents, created_at
+     FROM orders ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ORDER BY order_date DESC, created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
   return rows;
 }
 
-async function getOrderById(orderId) {
-  const orderResult = await pool.query(
-    `SELECT ${ORDER_COLUMNS} FROM orders.orders WHERE order_id = $1`, [orderId]);
-  if (orderResult.rows.length === 0) return null;
-  const order = orderResult.rows[0];
-  // On filtre aussi sur order_date : l'index de order_items porte sur (order_id, order_date).
-  const itemsResult = await pool.query(
-    `SELECT order_item_id, product_id, promo_id, quantity, unit_price_cents,
-            item_discount_cents, line_total_cents
-     FROM orders.order_items WHERE order_id = $1 AND order_date = $2
-     ORDER BY order_item_id`, [orderId, order.order_date]);
-  return { ...order, items: itemsResult.rows };
+async function findById(orderId, orderDate) {
+  const { rows } = await pool.query(
+    'SELECT * FROM orders WHERE order_id = $1 AND ($2::date IS NULL OR order_date = $2::date)', [orderId, orderDate || null]);
+  if (!rows.length) return null;
+  const items = await pool.query(
+    `SELECT order_item_id, product_id, promo_id, quantity, unit_price_cents, item_discount_cents, line_total_cents
+     FROM order_items WHERE order_id = $1 AND order_date = $2 ORDER BY order_item_id`,
+    [rows[0].order_id, rows[0].order_date]);
+  return { ...rows[0], items: items.rows };
 }
 
-module.exports = { listOrders, getOrderById };
+module.exports = { insertWithItems, setStatus, list, findById };
