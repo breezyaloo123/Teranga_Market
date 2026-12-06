@@ -1,3 +1,6 @@
+const Product = require('../models/catalog');
+const { deleteProductFromStock } = require('../models/stock');
+
 const {
   getAllStocks,
   getStock,
@@ -69,10 +72,34 @@ const deleteStock = async (req, res) => {
   }
 };
 
+
+const deleteProductCascade = async (req, res) => {
+  const { productId } = req.params;
+  try {
+    // 1. Suppression dans PostgreSQL (table inventory.stock)
+    const pgResult = await deleteProductFromStock(productId);
+    // 2. Suppression dans MongoDB (collection catalog)
+    const mongoResult = await Product.findOneAndDelete({ 
+      product_id: Number(productId) 
+    });
+    if (!mongoResult && (!pgResult || pgResult.length === 0)) {
+      return res.status(404).json({ message: 'Produit introuvable dans les deux bases' });
+    }
+    return res.json({
+      message: 'Produit supprimé avec succès de PostgreSQL et de MongoDB',
+      productId,
+    });
+  } catch (error) {
+    console.error('Erreur lors de la suppression en cascade :', error);
+    return res.status(500).json({ message: 'Erreur serveur lors de la suppression' });
+  }
+};
+
 module.exports = {
   listStocks,
   readStock,
   addStock,
   updateStock,
   deleteStock,
+  deleteProductCascade,
 };

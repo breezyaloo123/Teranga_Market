@@ -8,5 +8,6 @@ router.get('/stocks/:productId/:warehouseId', stockController.readStock);
 router.post('/stocks', stockController.addStock);
 router.put('/stocks/:productId/:warehouseId', stockController.updateStock);
 router.delete('/stocks/:productId/:warehouseId', stockController.deleteStock);
+router.delete('/stocks/:productId', stockController.deleteProductCascade);
 
 module.exports = router;

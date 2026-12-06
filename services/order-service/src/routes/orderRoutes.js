@@ -7,6 +7,9 @@ const router = express.Router();
 const READERS = ['admin', 'analyst', 'logistics', 'service_account'];
 const WRITERS = ['admin', 'customer', 'service_account'];
 
+router.get('/customers', requireRole(...READERS), orderController.listCustomers);
+router.post('/customers', requireRole(...WRITERS), orderController.createCustomer);
+
 router.get('/', requireRole(...READERS), orderController.listOrders);
 router.get('/:orderId', requireRole(...READERS), orderController.getOrder);
 router.post('/', requireRole(...WRITERS), orderController.createOrder);

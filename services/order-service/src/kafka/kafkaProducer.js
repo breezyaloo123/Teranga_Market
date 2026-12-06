@@ -14,7 +14,7 @@ const kafka = new Kafka({
 });
 
 const producer = kafka.producer({
-  createPartitioner: Partitioners.LegacyPartitioner,
+  createPartitioner: Partitioners.LegacyPartitioner
 });
 
 let isConnected = false;

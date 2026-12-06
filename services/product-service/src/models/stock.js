@@ -39,10 +39,20 @@ const deleteStock = async (productId, warehouseId) => {
   return rows[0] || null;
 };
 
+// Supprimer toutes les entrées de stock d'un produit dans PostgreSQL
+const deleteProductFromStock = async (productId) => {
+  const { rows } = await pool.query(
+    'DELETE FROM inventory.stock WHERE product_id = $1 RETURNING product_id',
+    [String(productId)]
+  );
+  return rows;
+};
+
 module.exports = {
   getAllStocks,
   getStock,
   createStock,
   updateStock,
   deleteStock,
+  deleteProductFromStock,
 };

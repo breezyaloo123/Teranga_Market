@@ -7,7 +7,7 @@ const morgan = require('morgan');
 const pool = require('./config/db');
 const { authenticate } = require('./middleware/auth');
 const orderRoutes = require('./routes/orderRoutes');
-const { connectKafkaProducer, disconnectKafkaProducer } = require('./services/kafkaProducer');
+const { connectKafkaProducer, disconnectKafkaProducer } = require('./kafka/kafkaProducer');
 
 if (!process.env.JWT_SECRET) {
   console.error('JWT_SECRET manque : renseigne-le dans le fichier .env.');

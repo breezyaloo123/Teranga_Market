@@ -1,25 +1,38 @@
 const Catalog = require('../models/catalog');
+const {
+  fetchAllProducts,
+  fetchProductById,
+} = require('../services/productFallbackService');
 
 const listProducts = async (_req, res) => {
   try {
-    const products = await Catalog.find();
+    const { source, products } = await fetchAllProducts();
+    res.set('X-Data-Source', source);
     return res.json(products);
   } catch (error) {
-    console.error('Erreur lors de la récupération des produits :', error);
-    return res.status(500).json({ message: 'Erreur lors de la récupération des produits' });
+    console.error('Erreur lors de la récupération des produits (PostgreSQL et MongoDB) :', error);
+    return res.status(503).json({
+      message: 'Bases de données indisponibles lors de la récupération des produits',
+    });
   }
 };
 
 const readProduct = async (req, res) => {
   try {
-    const product = await Catalog.findOne({ product_id: req.params.productId });
+    const { invalidId, source, product } = await fetchProductById(req.params.productId);
+    if (invalidId) {
+      return res.status(400).json({ message: 'productId doit être un entier positif.' });
+    }
     if (!product) {
       return res.status(404).json({ message: 'Produit non trouvé' });
     }
+    res.set('X-Data-Source', source);
     return res.json(product);
   } catch (error) {
-    console.error('Erreur lors de la récupération du produit :', error);
-    return res.status(500).json({ message: 'Erreur lors de la récupération du produit' });
+    console.error('Erreur lors de la récupération du produit (PostgreSQL et MongoDB) :', error);
+    return res.status(503).json({
+      message: 'Bases de données indisponibles lors de la récupération du produit',
+    });
   }
 };
 

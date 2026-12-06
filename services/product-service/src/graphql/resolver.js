@@ -30,14 +30,20 @@ const resolvers = {
 
   Mutation: {
     createProduct: async (_, { input }) => {
-      const product = new Product(input);
+      const nowFrench = new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
+      const product = new Product({
+        ...input,
+        createdAt: nowFrench,
+        updatedAt: nowFrench,
+      });
       return await product.save();
     },
 
     updateProduct: async (_, { product_id, input }) => {
+      const nowFrench = new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
       return await Product.findOneAndUpdate(
         { product_id },
-        input,
+        { ...input, updatedAt: nowFrench },
         { new: true }
       );
     },

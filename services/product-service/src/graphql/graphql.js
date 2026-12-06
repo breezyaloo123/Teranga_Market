@@ -14,6 +14,7 @@ const typeDefs = `#graphql
     price_euros: Float!
     status: String!
     attributes: Attributes
+    createdAt: String
     updatedAt: String
   }
 

@@ -1,46 +1,7 @@
-// const mongoose = require('mongoose');
-
-// const catalogSchema = new mongoose.Schema(
-//   {
-//     product_id: {
-//       type: Number,
-//       required: true,
-//       index: true,
-//     },
-//     name: {
-//       type: String,
-//       required: true,
-//       trim: true,
-//     },
-//     category: {
-//       type: String,
-//       required: true,
-//       trim: true,
-//     },
-//     price_cents: {
-//       type: Number,
-//       required: true,
-//     },
-//     status: {
-//       type: String,
-//       enum: ['active', 'inactive'],
-//       default: 'active',
-//     },
-//     attributes: {
-//       type: mongoose.Schema.Types.Mixed,
-//       default: {},
-//     },
-//   },
-//   {
-//     timestamps: true,
-//     collection: 'catalog',
-//   }
-// );
-
-// module.exports = mongoose.model('Catalog', catalogSchema);
-
-
 const mongoose = require('mongoose');
+
+const getFrenchDate = () =>
+  new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
 
 const productSchema = new mongoose.Schema(
   {
@@ -54,10 +15,11 @@ const productSchema = new mongoose.Schema(
       vitesse: Number,
       electrique: Boolean,
     },
+    createdAt: { type: String, default: getFrenchDate },
+    updatedAt: { type: String, default: getFrenchDate },
   },
   {
-    timestamps: true, // Gère automatiquement createdAt et updatedAt
-    collection: 'catalog', // Nom de la collection dans MongoDB
+    collection: 'catalog',
   }
 );
 
