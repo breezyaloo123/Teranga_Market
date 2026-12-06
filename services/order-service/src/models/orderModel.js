@@ -1,162 +1,52 @@
-// Le modèle ne contient que le SQL. Toutes les valeurs passent par des paramètres ($1, $2...)
-const pool = require('../config/db');
+'use strict';
+const { pool, withTx } = require('../config/db');
 
-const ORDER_COLUMNS = 'id, customer_id, status, total_cents, created_at';
-
-async function listOrders({ status, customerId, from, to, limit, offset }) {
-  const conditions = [];
-  const params = [];
-
-  if (status) {
-    params.push(status);
-    conditions.push(`status = $${params.length}`);
-  }
-  if (customerId !== undefined) {
-    params.push(Number(customerId));
-    conditions.push(`customer_id = $${params.length}`);
-  }
-  if (from) {
-    params.push(from);
-    conditions.push(`created_at >= $${params.length}::date`);
-  }
-  if (to) {
-    params.push(to);
-    conditions.push(`created_at < ($${params.length}::date + interval '1 day')`);
-  }
-
-  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-  params.push(limit, offset);
-
-  const sql = `
-    SELECT ${ORDER_COLUMNS}
-    FROM orders.orders
-    ${where}
-    ORDER BY created_at DESC, id DESC
-    LIMIT $${params.length - 1} OFFSET $${params.length}
-  `;
-
-  const { rows } = await pool.query(sql, params);
-  return rows;
-}
-
-async function getOrderById(orderId) {
-  const numericId = Number(orderId);
-  if (!Number.isInteger(numericId) || numericId <= 0) {
-    return null;
-  }
-
-  const orderResult = await pool.query(
-    `SELECT ${ORDER_COLUMNS} FROM orders.orders WHERE id = $1`,
-    [numericId]
-  );
-  if (orderResult.rows.length === 0) return null;
-
-  const order = orderResult.rows[0];
-  const itemsResult = await pool.query(
-    `SELECT id, order_id, product_id, quantity, unit_price_cents
-     FROM orders.order_items
-     WHERE order_id = $1
-     ORDER BY id`,
-    [order.id]
-  );
-  return { ...order, items: itemsResult.rows };
-}
-
-async function createOrder({
-  customer_id,
-  status = 'preparing',
-  total_cents,
-  items = [],
-}) {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-
-    const orderSql = `
-      INSERT INTO orders.orders (customer_id, status, total_cents)
-      VALUES ($1, $2, $3)
-      RETURNING ${ORDER_COLUMNS}
-    `;
-    const { rows: orderRows } = await client.query(orderSql, [
-      Number(customer_id),
-      status,
-      Number(total_cents),
-    ]);
-    const order = orderRows[0];
-
-    const insertedItems = [];
-    for (const item of items) {
-      const itemSql = `
-        INSERT INTO orders.order_items (order_id, product_id, quantity, unit_price_cents)
-        VALUES ($1, $2, $3, $4)
-        RETURNING id, order_id, product_id, quantity, unit_price_cents
-      `;
-      const { rows: itemRows } = await client.query(itemSql, [
-        order.id,
-        Number(item.product_id),
-        Number(item.quantity || 1),
-        Number(item.unit_price_cents || 0),
-      ]);
-      insertedItems.push(itemRows[0]);
+// Commande + lignes dans une seule transaction. line_total_cents est une colonne générée : on ne l'insère pas.
+async function insertWithItems(order, lines) {
+  await withTx(async (c) => {
+    await c.query(
+      `INSERT INTO orders (order_id, customer_id, order_date, store_id, channel_id, payment_type, status, total_cents)
+       VALUES ($1,$2,$3,$4,$5,$6,'pending',$7)`,
+      [order.id, order.customer_id, order.date, order.store_id, order.channel_id, order.payment_type, order.total]);
+    for (const l of lines) {
+      await c.query(
+        `INSERT INTO order_items (order_item_id, order_id, order_date, product_id, quantity, unit_price_cents)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [l.id, order.id, order.date, l.product_id, l.quantity, l.unit]);
     }
-
-    await client.query('COMMIT');
-    return { ...order, items: insertedItems };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+  });
 }
 
-async function listCustomers() {
+// order_date dans le WHERE : PostgreSQL ne lit que la bonne partition
+const setStatus = (orderId, orderDate, status) =>
+  pool.query('UPDATE orders SET status = $3 WHERE order_id = $1 AND order_date = $2', [orderId, orderDate, status]);
+
+async function list({ status, customer_id: customerId, store_id: storeId, from, to, limit, offset }) {
+  const where = [];
+  const params = [];
+  const add = (sql, v) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)); };
+  if (status) add('status = ?', status);
+  if (customerId) add('customer_id = ?', customerId);
+  if (storeId) add('store_id = ?', storeId);
+  if (from) add('order_date >= ?', from);
+  if (to) add('order_date <= ?', to);
+  params.push(limit, offset);
   const { rows } = await pool.query(
-    'SELECT id, name, email FROM orders.customers ORDER BY id'
-  );
+    `SELECT order_id, customer_id, store_id, channel_id, order_date, status, total_cents, discount_cents, created_at
+     FROM orders ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ORDER BY order_date DESC, created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
   return rows;
 }
 
-async function createCustomer({ name, email }) {
+async function findById(orderId, orderDate) {
   const { rows } = await pool.query(
-    'INSERT INTO orders.customers (name, email) VALUES ($1, $2) RETURNING id, name, email',
-    [name, email]
-  );
-  return rows[0];
+    'SELECT * FROM orders WHERE order_id = $1 AND ($2::date IS NULL OR order_date = $2::date)', [orderId, orderDate || null]);
+  if (!rows.length) return null;
+  const items = await pool.query(
+    `SELECT order_item_id, product_id, promo_id, quantity, unit_price_cents, item_discount_cents, line_total_cents
+     FROM order_items WHERE order_id = $1 AND order_date = $2 ORDER BY order_item_id`,
+    [rows[0].order_id, rows[0].order_date]);
+  return { ...rows[0], items: items.rows };
 }
 
-async function findOrCreateCustomer({ email, name }) {
-  const existing = await pool.query(
-    'SELECT id, name, email FROM orders.customers WHERE email = $1',
-    [email]
-  );
-  if (existing.rows[0]) {
-    return { customer: existing.rows[0], created: false };
-  }
-
-  const inserted = await pool.query(
-    `INSERT INTO orders.customers (name, email)
-     VALUES ($1, $2)
-     ON CONFLICT (email) DO NOTHING
-     RETURNING id, name, email`,
-    [name, email]
-  );
-  if (inserted.rows[0]) {
-    return { customer: inserted.rows[0], created: true };
-  }
-
-  const fallback = await pool.query(
-    'SELECT id, name, email FROM orders.customers WHERE email = $1',
-    [email]
-  );
-  return { customer: fallback.rows[0], created: false };
-}
-
-module.exports = {
-  listOrders,
-  getOrderById,
-  createOrder,
-  listCustomers,
-  createCustomer,
-  findOrCreateCustomer,
-};
+module.exports = { insertWithItems, setStatus, list, findById };

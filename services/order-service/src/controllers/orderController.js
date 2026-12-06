@@ -1,145 +1,78 @@
-// Le contrôleur vérifie les paramètres reçus, appelle le modèle, et choisit la réponse HTTP.
-const orderModel = require('../models/orderModel');
-const { publishOrderEvent } = require('../kafka/kafkaProducer');
+'use strict';
+const crypto = require('crypto');
+const { z } = require('zod');
+const orders = require('../models/orderModel');
+const idem = require('../models/idempotencyModel');
+const { processOrder } = require('../utils/orderSaga');
+const { HttpError } = require('../utils/HttpError');
 
 const STATUSES = ['pending', 'paid', 'preparing', 'payment_failed', 'delivered', 'cancelled'];
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'format AAAA-MM-JJ');
 
-function badRequest(res, message) {
-  return res.status(400).json({ error: 'bad_request', message });
-}
+const OrderBody = z.object({
+  customer_id: z.string().min(1),
+  store_id: z.string().min(1),
+  channel_id: z.string().min(1),
+  payment_type: z.string().min(1),
+  items: z.array(z.object({
+    product_id: z.string().min(1),
+    quantity: z.number().int().positive().max(1000),
+    unit_price_cents: z.number().int().nonnegative().optional(), // seulement sans catalogue (mode dev)
+  })).min(1).max(100)
+    .refine((a) => new Set(a.map((i) => i.product_id)).size === a.length, 'product_id en double'),
+});
 
-// Vérifie le format ET que la date existe (refuse par exemple 2025-02-30).
-function isRealDate(value) {
-  if (typeof value !== 'string' || !DATE_RE.test(value)) return false;
-  const d = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
-}
+const ListQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+  status: z.enum(STATUSES).optional(),
+  customer_id: z.string().optional(),
+  store_id: z.string().optional(),
+  from: DateStr.optional(),
+  to: DateStr.optional(),
+});
 
-async function listOrders(req, res, next) {
-  try {
-    const { status, customer_id: customerId, from, to } = req.query;
-    if (status && !STATUSES.includes(status)) {
-      return badRequest(res, `status doit valoir : ${STATUSES.join(', ')}.`);
+// POST /v1/orders : Idempotency-Key obligatoire
+async function createOrder(req, res) {
+  const key = req.get('idempotency-key');
+  if (!key) throw new HttpError(400, 'idempotency_key_required', 'En-tête Idempotency-Key obligatoire');
+  const body = OrderBody.parse(req.body);
+  const hash = crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex');
+
+  if (!(await idem.claim(key, hash))) { // clé déjà vue
+    const known = await idem.get(key);
+    if (known.request_hash !== hash) {
+      throw new HttpError(422, 'idempotency_key_reused', 'Cette clé a déjà servi pour une requête différente');
     }
-    if (customerId !== undefined && (!Number.isInteger(Number(customerId)) || Number(customerId) <= 0)) {
-      return badRequest(res, 'customer_id invalide.');
+    if (known.response_body) {
+      return res.status(known.response_body.http_status).set('Idempotent-Replay', 'true').json(known.response_body.body);
     }
-    if (from && !isRealDate(from)) return badRequest(res, 'from doit être une date aaaa-mm-jj.');
-    if (to && !isRealDate(to)) return badRequest(res, 'to doit être une date aaaa-mm-jj.');
-
-    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
-    const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-      return badRequest(res, 'limit doit être un entier entre 1 et 200.');
-    }
-    if (!Number.isInteger(offset) || offset < 0) {
-      return badRequest(res, 'offset doit être un entier positif ou nul.');
-    }
-
-    const items = await orderModel.listOrders({ status, customerId, from, to, limit, offset });
-    return res.json({ items, limit, offset });
-  } catch (err) {
-    return next(err);
+    throw new HttpError(409, 'request_in_progress', 'Une requête avec cette clé est en cours de traitement');
   }
-}
 
-async function getOrder(req, res, next) {
+  let result;
   try {
-    const { orderId } = req.params;
-    const numericId = Number(orderId);
-    if (!Number.isInteger(numericId) || numericId <= 0) {
-      return badRequest(res, 'order_id invalide.');
-    }
-    const order = await orderModel.getOrderById(numericId);
-    if (!order) {
-      return res.status(404).json({ error: 'not_found', message: `Commande ${orderId} introuvable.` });
-    }
-    return res.json(order);
-  } catch (err) {
-    return next(err);
+    result = await processOrder(body, req.log);
+  } catch (e) {
+    await idem.release(key);
+    throw e;
   }
+  await idem.saveResponse(key, result.status, result.body);
+  return res.status(result.status).json(result.body);
 }
 
-async function createOrder(req, res, next) {
-  try {
-    const { customer_id, customer_name, total_cents, status, items } = req.body;
-    if (total_cents === undefined) {
-      return badRequest(res, 'total_cents est obligatoire.');
-    }
-
-    const userRoles = Array.isArray(req.user?.roles) ? req.user.roles : [];
-    const isPrivileged = userRoles.some((r) => r === 'admin' || r === 'service_account');
-
-    let resolvedCustomerId;
-    if (customer_id !== undefined && isPrivileged) {
-      resolvedCustomerId = customer_id;
-    } else {
-      const userId = req.user?.id || 'unknown';
-      const email = req.user?.email || `user-${userId}@auth.local`;
-      const defaultName = req.user?.email
-        ? req.user.email.split('@')[0]
-        : `Client ${userId}`;
-      const name =
-        typeof customer_name === 'string' && customer_name.trim()
-          ? customer_name.trim()
-          : defaultName;
-
-      const { customer } = await orderModel.findOrCreateCustomer({ email, name });
-      resolvedCustomerId = customer.id;
-    }
-
-    const newOrder = await orderModel.createOrder({
-      customer_id: resolvedCustomerId,
-      status: status || 'preparing',
-      total_cents,
-      items: items || [],
-    });
-
-    // Émission asynchrone de l'événement vers Kafka
-    await publishOrderEvent('ORDER_CREATED', {
-      ...newOrder,
-      order_id: newOrder.id,
-    });
-
-    return res.status(201).json({
-      message: 'Commande enregistrée et événement Kafka émis',
-      order: newOrder,
-    });
-  } catch (err) {
-    if (err.code === '23503') {
-      return badRequest(
-        res,
-        "customer_id introuvable dans orders.customers. Créez d'abord un client via POST /api/orders/customers."
-      );
-    }
-    return next(err);
-  }
+// GET /v1/orders : filtrer par date permet l'élagage des partitions
+async function listOrders(req, res) {
+  const q = ListQuery.parse(req.query);
+  res.json({ items: await orders.list(q), limit: q.limit, offset: q.offset });
 }
 
-async function listCustomers(_req, res, next) {
-  try {
-    const customers = await orderModel.listCustomers();
-    return res.json(customers);
-  } catch (err) {
-    return next(err);
-  }
+// GET /v1/orders/:orderId (?order_date=AAAA-MM-JJ évite de balayer toutes les partitions)
+async function getOrder(req, res) {
+  const date = req.query.order_date ? DateStr.parse(req.query.order_date) : null;
+  const order = await orders.findById(req.params.orderId, date);
+  if (!order) throw new HttpError(404, 'not_found', 'Commande introuvable');
+  res.json(order);
 }
 
-async function createCustomer(req, res, next) {
-  try {
-    const { name, email } = req.body;
-    if (!name || !email) {
-      return badRequest(res, 'name et email sont obligatoires.');
-    }
-    const customer = await orderModel.createCustomer({ name, email });
-    return res.status(201).json(customer);
-  } catch (err) {
-    if (err.code === '23505') {
-      return res.status(409).json({ error: 'conflict', message: 'Un client avec cet email existe déjà.' });
-    }
-    return next(err);
-  }
-}
-
-module.exports = { listOrders, getOrder, createOrder, listCustomers, createCustomer };
+module.exports = { createOrder, listOrders, getOrder };

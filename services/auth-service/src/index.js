@@ -1,54 +1,33 @@
-// Point d'entrée du service Auth
-const express = require('express');
-const cors = require('cors');
-const dotenv = require('dotenv');
+'use strict';
 const path = require('path');
+require('dotenv').config({
+  path: require('path').resolve(__dirname, '../.env')
+});
+const express = require('express');
+const logger = require('./utils/logger');
+const { observability } = require('./middleware/observability');
+const { notFound, errorHandler } = require('./middleware/errorHandler');
+const routes = require('./routes/authRoutes');
 
-dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
-
-if (!process.env.JWT_SECRET) {
-  console.error('JWT_SECRET manquant : renseigne-le dans le fichier .env du service auth.');
-  process.exit(1);
-}
-
-const userRoutes = require('./routes/userRoutes');
-const rolesRoutes = require('./routes/rolesRoutes');
-
-const { connectPostgres, pool } = require('./config/postgres');
+if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET manquant (voir .env.example)');
 
 const app = express();
-const PORT = process.env.PORT || 5001;
+app.disable('x-powered-by');
+app.use(express.json({ limit: '100kb' }));
 
-app.use(cors());
-app.use(express.json());
+const obs = observability();
+app.use(obs.middleware);
+app.get('/health', (_req, res) => res.json({ status: 'ok', service: require('../package.json').name }));
+app.get('/metrics', obs.metricsHandler);
 
-// Santé du service (sans jeton)
-app.get('/health', async (_req, res) => {
-  try {
-    await pool.query('SELECT 1');
-    return res.json({ status: 'ok', service: 'auth-service' });
-  } catch (_err) {
-    return res.status(503).json({ status: 'degraded', service: 'auth-service' });
-  }
-});
+app.use('/v1', routes);
 
-// Routes pour les utilisateurs et l'authentification
-app.use('/api', userRoutes);
+app.use(notFound);
+app.use(errorHandler);
 
-// Routes pour les rôles
-app.use('/api', rolesRoutes);
+if (require.main === module) {
+  const port = Number(process.env.PORT || 3004);
+  app.listen(port, () => logger.info({ port }, 'service démarré'));
+}
 
-// Démarrer le serveur après connexion à PostgreSQL
-const startServer = async () => {
-  try {
-    await connectPostgres();
-    app.listen(PORT, () => {
-      console.log(`Auth Service démarré sur http://localhost:${PORT}`);
-    });
-  } catch (error) {
-    console.error('Impossible de démarrer le serveur :', error.message);
-    process.exit(1);
-  }
-};
-
-startServer();
+module.exports = app;

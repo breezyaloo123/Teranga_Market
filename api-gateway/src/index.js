@@ -20,10 +20,11 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 // URLs des microservices
-const AUTH_SERVICE_URL = process.env.AUTH_SERVICE_URL || 'http://localhost:5001';
+const AUTH_SERVICE_URL = process.env.AUTH_SERVICE_URL || 'http://localhost:3004';
 const PRODUCT_SERVICE_URL = process.env.PRODUCT_SERVICE_URL || 'http://localhost:5002';
-const ORDER_SERVICE_URL = process.env.ORDER_SERVICE_URL || 'http://localhost:5003';
-const PAYMENT_SERVICE_URL = process.env.PAYMENT_SERVICE_URL || 'http://localhost:5004';
+const INVENTORY_SERVICE_URL = process.env.INVENTORY_SERVICE_URL || 'http://localhost:3002';
+const ORDER_SERVICE_URL = process.env.ORDER_SERVICE_URL || 'http://localhost:3001';
+const PAYMENT_SERVICE_URL = process.env.PAYMENT_SERVICE_URL || 'http://localhost:3003';
 
 // Middlewares globaux
 app.use(helmet());
@@ -65,6 +66,7 @@ app.get('/health', (_req, res) => {
     services: {
       auth: AUTH_SERVICE_URL,
       product: PRODUCT_SERVICE_URL,
+      inventory: INVENTORY_SERVICE_URL,
       order: ORDER_SERVICE_URL,
       payment: PAYMENT_SERVICE_URL,
     },
@@ -78,7 +80,13 @@ app.use(
   createProxyMiddleware({
     target: AUTH_SERVICE_URL,
     changeOrigin: true,
-    pathFilter: ['/api/users', '/api/roles', '/api/auth'],
+    pathFilter: ['/api/users', '/api/roles', '/api/auth', '/api/admin', '/v1/auth', '/v1/admin'],
+    pathRewrite: (path) => path
+      .replace(/^\/api\/users\/login(?=\/|\?|$)/, '/v1/auth/login')
+      .replace(/^\/api\/auth(?=\/|\?|$)/, '/v1/auth')
+      .replace(/^\/api\/admin(?=\/|\?|$)/, '/v1/admin')
+      .replace(/^\/api\/users(?=\/|\?|$)/, '/v1/admin/users')
+      .replace(/^\/api\/roles(?=\/|\?|$)/, '/v1/admin/roles'),
   })
 );
 
@@ -94,7 +102,8 @@ app.use(
   createProxyMiddleware({
     target: ORDER_SERVICE_URL,
     changeOrigin: true,
-    pathFilter: ['/api/orders'],
+    pathFilter: ['/api/orders', '/v1/orders'],
+    pathRewrite: (path) => path.replace(/^\/api(?=\/)/, '/v1'),
   })
 );
 
@@ -102,7 +111,17 @@ app.use(
   createProxyMiddleware({
     target: PAYMENT_SERVICE_URL,
     changeOrigin: true,
-    pathFilter: ['/api/payments'],
+    pathFilter: ['/api/payments', '/v1/payments'],
+    pathRewrite: (path) => path.replace(/^\/api(?=\/)/, '/v1'),
+  })
+);
+
+app.use(
+  createProxyMiddleware({
+    target: INVENTORY_SERVICE_URL,
+    changeOrigin: true,
+    pathFilter: ['/api/inventory', '/v1/inventory', '/v1/warehouses'],
+    pathRewrite: (path) => path.replace(/^\/api(?=\/)/, '/v1'),
   })
 );
 

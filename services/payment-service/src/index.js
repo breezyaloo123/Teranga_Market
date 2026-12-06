@@ -1,35 +1,33 @@
-// Point d'entrée du service Paiement
-const express = require('express');
-const cors = require('cors');
-const morgan = require('morgan');
-const dotenv = require('dotenv');
+'use strict';
 const path = require('path');
+require('dotenv').config({
+  path: require('path').resolve(__dirname, '../.env')
+});
+const express = require('express');
+const logger = require('./utils/logger');
+const { observability } = require('./middleware/observability');
+const { notFound, errorHandler } = require('./middleware/errorHandler');
+const routes = require('./routes/paymentRoutes');
 
-dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
-
-if (!process.env.JWT_SECRET) {
-  console.error('JWT_SECRET manquant : renseigne-le dans le fichier .env du service payment.');
-  process.exit(1);
-}
-
-const { authenticate } = require('./middleware/auth');
-const paymentRoutes = require('./routes/paymentRoutes');
+if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET manquant (voir .env.example)');
 
 const app = express();
-const PORT = process.env.PORT || 5004;
+app.disable('x-powered-by');
+app.use(express.json({ limit: '100kb' }));
 
-app.use(cors());
-app.use(express.json());
-app.use(morgan('dev'));
+const obs = observability();
+app.use(obs.middleware);
+app.get('/health', (_req, res) => res.json({ status: 'ok', service: require('../package.json').name }));
+app.get('/metrics', obs.metricsHandler);
 
-// Santé du service (sans jeton)
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'payment-service' });
-});
+app.use('/v1', routes);
 
-// Routes Paiement protégées par jeton JWT
-app.use('/api/payments', authenticate, paymentRoutes);
+app.use(notFound);
+app.use(errorHandler);
 
-app.listen(PORT, () => {
-  console.log(`Payment Service démarré sur http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  const port = Number(process.env.PORT || 3003);
+  app.listen(port, () => logger.info({ port }, 'service démarré'));
+}
+
+module.exports = app;
