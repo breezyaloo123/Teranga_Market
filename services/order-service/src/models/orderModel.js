@@ -5,14 +5,14 @@ const { pool, withTx } = require('../config/db');
 async function insertWithItems(order, lines) {
   await withTx(async (c) => {
     await c.query(
-      `INSERT INTO orders (order_id, customer_id, order_date, store_id, channel_id, payment_type, status, total_cents)
-       VALUES ($1,$2,$3,$4,$5,$6,'pending',$7)`,
-      [order.id, order.customer_id, order.date, order.store_id, order.channel_id, order.payment_type, order.total]);
+      `INSERT INTO orders (order_id, customer_id, order_date, store_id, channel_id, payment_type, status, total_cents, discount_cents)
+       VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8)`,
+      [order.id, order.customer_id, order.date, order.store_id, order.channel_id, order.payment_type, order.total, order.discount || 0]);
     for (const l of lines) {
       await c.query(
-        `INSERT INTO order_items (order_item_id, order_id, order_date, product_id, quantity, unit_price_cents)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
-        [l.id, order.id, order.date, l.product_id, l.quantity, l.unit]);
+        `INSERT INTO order_items (order_item_id, order_id, order_date, product_id, promo_id, quantity, unit_price_cents, item_discount_cents)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [l.id, order.id, order.date, l.product_id, l.promo_id || null, l.quantity, l.unit, l.discount || 0]);
     }
   });
 }
@@ -32,7 +32,7 @@ async function list({ status, customer_id: customerId, store_id: storeId, from, 
   if (to) add('order_date <= ?', to);
   params.push(limit, offset);
   const { rows } = await pool.query(
-    `SELECT order_id, customer_id, store_id, channel_id, order_date, status, total_cents, discount_cents, created_at
+    `SELECT order_id, customer_id, store_id, channel_id, order_date::text AS order_date, status, total_cents, discount_cents, created_at
      FROM orders ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
      ORDER BY order_date DESC, created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
   return rows;
@@ -40,7 +40,8 @@ async function list({ status, customer_id: customerId, store_id: storeId, from, 
 
 async function findById(orderId, orderDate) {
   const { rows } = await pool.query(
-    'SELECT * FROM orders WHERE order_id = $1 AND ($2::date IS NULL OR order_date = $2::date)', [orderId, orderDate || null]);
+    `SELECT order_id, customer_id, order_date::text AS order_date, store_id, channel_id, payment_type, status, total_cents, discount_cents, created_at
+     FROM orders WHERE order_id = $1 AND ($2::date IS NULL OR order_date = $2::date)`, [orderId, orderDate || null]);
   if (!rows.length) return null;
   const items = await pool.query(
     `SELECT order_item_id, product_id, promo_id, quantity, unit_price_cents, item_discount_cents, line_total_cents

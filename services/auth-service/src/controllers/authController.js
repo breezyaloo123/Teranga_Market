@@ -9,6 +9,7 @@ const { HttpError } = require('../utils/HttpError');
 const DUMMY_HASH = bcrypt.hashSync('dummy-password', 10);
 
 const LoginBody = z.object({ email: z.string().email(), password: z.string().min(1) });
+const RegisterBody = z.object({ email: z.string().email(), password: z.string().min(8) });
 const RefreshBody = z.object({ refresh_token: z.string().min(1) });
 const CreateUserBody = z.object({
   email: z.string().email(),
@@ -50,6 +51,36 @@ async function createUser(req, res) {
   res.status(201).json(user);
 }
 
+async function register(req, res) {
+  const { email, password } = RegisterBody.parse(req.body);
+  const normalizedEmail = email.toLowerCase();
+  const passwordHash = await bcrypt.hash(password, 12);
+  const user = await users.createWithRoles({
+    email: normalizedEmail,
+    passwordHash,
+    roles: ['customer'],
+  });
+  req.log.info({ target: user.user_id, action: 'register' }, 'audit');
+  res.status(201).json({ ...user, ...issueTokens(user.user_id, user.roles) });
+}
+
+async function me(req, res) {
+  const user = await users.findById(req.user.sub);
+  if (!user || !user.is_active) {
+    throw new HttpError(401, 'unauthenticated', 'Compte introuvable ou inactif');
+  }
+  const roles = await users.rolesOf(user.user_id);
+  res.json({ ...user, roles });
+}
+
+async function getUsers(_req, res) {
+  res.json({ items: await users.listUsers() });
+}
+
+async function getRoles(_req, res) {
+  res.json({ roles: await users.listRoles() });
+}
+
 async function grantRole(req, res) {
   const { user_id: userId, role_name: role } = GrantRoleBody.parse(req.body);
   await users.grantRole(userId, role);
@@ -57,4 +88,4 @@ async function grantRole(req, res) {
   res.json({ user_id: userId, roles: await users.rolesOf(userId) });
 }
 
-module.exports = { login, refresh, createUser, grantRole };
+module.exports = { register, login, refresh, me, getUsers, getRoles, createUser, grantRole };

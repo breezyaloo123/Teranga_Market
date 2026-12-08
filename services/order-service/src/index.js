@@ -7,6 +7,7 @@ const express = require('express');
 const logger = require('./utils/logger');
 const { observability } = require('./middleware/observability');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
+const { connectKafkaProducer, disconnectKafkaProducer } = require('./kafka/kafkaProducer');
 const routes = require('./routes/orderRoutes');
 
 if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET manquant (voir .env.example)');
@@ -27,7 +28,15 @@ app.use(errorHandler);
 
 if (require.main === module) {
   const port = Number(process.env.PORT || 3001);
-  app.listen(port, () => logger.info({ port }, 'service démarré'));
+  app.listen(port, () => {
+    logger.info({ port }, 'service démarré');
+    connectKafkaProducer().catch(() => {});
+  });
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.on(sig, () => {
+      disconnectKafkaProducer().finally(() => process.exit(0));
+    });
+  }
 }
 
 module.exports = app;

@@ -1,4 +1,14 @@
 services:
+  # MongoDB : Catalogue produits NoSQL
+  mongo:
+    image: mongo:7
+    container_name: ecommerce-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+
   # RustFS : Stockage Objet S3 haute performance pour le Lakehouse
   rustfs:
     image: rustfs/rustfs:latest
@@ -35,46 +45,31 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: "-Xmx384M -Xms256M"
     volumes:
       - kafka-data:/var/lib/kafka/data
 
-  # Spark Master (Coordinateur officiel Apache Spark)
-  spark-master:
+  # Spark Streaming (Mode local[1] léger pour traiter market.orders)
+  spark-streaming:
     image: apache/spark:3.5.3
-    container_name: ecommerce-spark-master
-    hostname: spark-master
+    container_name: ecommerce-spark-streaming
     restart: unless-stopped
-    command: >
-      /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
+    depends_on:
+      - kafka
+    command:
+      - sh
+      - -c
+      - sleep 6 && /opt/spark/bin/spark-submit --master local[1] --driver-memory 512m --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3 /opt/spark-apps/spark_streaming_orders.py
     environment:
-      - SPARK_MASTER_HOST=spark-master
-      - SPARK_MASTER_PORT=7077
-      - SPARK_MASTER_WEBUI_PORT=8080
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
       - HOME=/tmp
       - SPARK_SUBMIT_OPTS=-Divy.home=/tmp/.ivy2
     ports:
-      - "8080:8080" # Interface Web Spark Master
-      - "7077:7077" # Port Master interne
-    volumes:
-      - ./services/scripts:/opt/spark-apps
-
-  # Spark Worker (Exécuteur officiel Apache Spark)
-  spark-worker:
-    image: apache/spark:3.5.3
-    container_name: ecommerce-spark-worker
-    restart: unless-stopped
-    depends_on:
-      - spark-master
-    command: >
-      /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
-    environment:
-      - SPARK_WORKER_CORES=2
-      - SPARK_WORKER_MEMORY=1G
-      - HOME=/tmp
-      - SPARK_SUBMIT_OPTS=-Divy.home=/tmp/.ivy2
+      - "4040:4040" # Interface Web Spark UI
     volumes:
       - ./services/scripts:/opt/spark-apps
 
 volumes:
+  mongo-data:
   rustfs-data:
   kafka-data:

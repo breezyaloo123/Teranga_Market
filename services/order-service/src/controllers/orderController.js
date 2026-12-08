@@ -14,6 +14,7 @@ const OrderBody = z.object({
   store_id: z.string().min(1),
   channel_id: z.string().min(1),
   payment_type: z.string().min(1),
+  promo_id: z.string().trim().min(1).max(40).optional(),
   items: z.array(z.object({
     product_id: z.string().min(1),
     quantity: z.number().int().positive().max(1000),

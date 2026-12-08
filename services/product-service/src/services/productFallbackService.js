@@ -1,20 +1,22 @@
 const { pool } = require('../config/postgres');
-const Catalog = require('../models/catalog');
+const Catalog = require('../models/Catalog');
 
 const POSTGRES_LIST_QUERY = `
   SELECT
     s.product_id,
-    SUM(s.quantity)::int AS total_quantity,
+    COALESCE(SUM(s.quantity_on_hand), 0)::int AS total_quantity,
+    COALESCE(SUM(s.quantity_reserved), 0)::int AS total_reserved,
     json_agg(
       json_build_object(
         'warehouse_id', s.warehouse_id,
         'warehouse_name', w.name,
-        'quantity', s.quantity
+        'quantity_on_hand', s.quantity_on_hand,
+        'quantity_reserved', s.quantity_reserved
       )
       ORDER BY s.warehouse_id
     ) AS warehouses
   FROM inventory.stock s
-  LEFT JOIN inventory.warehouses w ON w.id = s.warehouse_id
+  LEFT JOIN inventory.warehouses w ON w.warehouse_id = s.warehouse_id
   GROUP BY s.product_id
   ORDER BY s.product_id
 `;
@@ -22,17 +24,19 @@ const POSTGRES_LIST_QUERY = `
 const POSTGRES_ONE_QUERY = `
   SELECT
     s.product_id,
-    SUM(s.quantity)::int AS total_quantity,
+    COALESCE(SUM(s.quantity_on_hand), 0)::int AS total_quantity,
+    COALESCE(SUM(s.quantity_reserved), 0)::int AS total_reserved,
     json_agg(
       json_build_object(
         'warehouse_id', s.warehouse_id,
         'warehouse_name', w.name,
-        'quantity', s.quantity
+        'quantity_on_hand', s.quantity_on_hand,
+        'quantity_reserved', s.quantity_reserved
       )
       ORDER BY s.warehouse_id
     ) AS warehouses
   FROM inventory.stock s
-  LEFT JOIN inventory.warehouses w ON w.id = s.warehouse_id
+  LEFT JOIN inventory.warehouses w ON w.warehouse_id = s.warehouse_id
   WHERE s.product_id = $1
   GROUP BY s.product_id
 `;
@@ -65,7 +69,7 @@ async function fetchProductById(rawProductId) {
   }
 
   try {
-    const { rows } = await pool.query(POSTGRES_ONE_QUERY, [numericId]);
+    const { rows } = await pool.query(POSTGRES_ONE_QUERY, [String(numericId)]);
     return { invalidId: false, source: 'postgresql', product: rows[0] || null };
   } catch (pgError) {
     console.warn(

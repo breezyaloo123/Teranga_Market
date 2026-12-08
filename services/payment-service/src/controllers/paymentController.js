@@ -3,7 +3,7 @@ const { z } = require('zod');
 const payments = require('../models/paymentModel');
 const { HttpError } = require('../utils/HttpError');
 
-const MAX_CENTS = () => Number(process.env.PAYMENT_MAX_CENTS || 20000); // exemple du sujet : refus au-dessus de 200 €
+const MAX_CENTS = () => Number(process.env.PAYMENT_MAX_CENTS || 100000); // exemple du sujet : refus au-dessus de 1000 €
 
 const PaymentBody = z.object({
   order_id: z.string().min(1),

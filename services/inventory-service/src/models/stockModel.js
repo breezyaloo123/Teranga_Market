@@ -53,7 +53,25 @@ async function reserve(orderId, items) {
          ORDER BY quantity_on_hand - quantity_reserved DESC LIMIT 1 FOR UPDATE`,
         [it.product_id, it.quantity]);
       if (!pick.rowCount) {
-        throw new HttpError(409, 'insufficient_stock', `Stock insuffisant pour ${it.product_id}`, { product_id: it.product_id });
+        const avail = await c.query(
+          `SELECT COALESCE(MAX(GREATEST(quantity_on_hand - quantity_reserved, 0)), 0)::int AS max_available,
+                  COALESCE(SUM(GREATEST(quantity_on_hand - quantity_reserved, 0)), 0)::int AS total_available,
+                  COUNT(*)::int AS warehouse_count
+           FROM stock WHERE product_id = $1`,
+          [it.product_id]);
+        const available = avail.rows[0]?.max_available ?? 0;
+        const totalAvailable = avail.rows[0]?.total_available ?? 0;
+        const inStockTable = (avail.rows[0]?.warehouse_count ?? 0) > 0;
+        const message = available === 0
+          ? `Produit #${it.product_id} en rupture de stock (0 unité disponible pour ${it.quantity} demandée(s)).`
+          : `Stock insuffisant pour le produit #${it.product_id} (${available} disponible(s) en entrepôt pour ${it.quantity} demandée(s)).`;
+        throw new HttpError(409, 'insufficient_stock', message, {
+          product_id: it.product_id,
+          requested: it.quantity,
+          available,
+          total_available: totalAvailable,
+          in_stock_table: inStockTable,
+        });
       }
       const wh = pick.rows[0].warehouse_id;
       await c.query(

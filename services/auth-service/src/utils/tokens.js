@@ -6,7 +6,7 @@ const REFRESH_TTL = Number(process.env.REFRESH_TTL_SECONDS || 604800);
 
 // Le JWT ne contient que sub, roles, typ, exp : aucune donnée sensible.
 function issueTokens(userId, roles) {
-  const opts = { algorithm: 'HS256', subject: userId };
+  const opts = { algorithm: 'HS256', subject: String(userId) };
   return {
     token_type: 'Bearer',
     expires_in: ACCESS_TTL,

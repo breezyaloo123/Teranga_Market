@@ -18,4 +18,8 @@ data/
 .vscode/
 .idea/
 
+# Sortie temps réel Spark Streaming
+services/scripts/spark_live_metrics.json
+services/scripts/spark_live_metrics.json.tmp
+
 
