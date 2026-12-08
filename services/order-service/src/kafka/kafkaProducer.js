@@ -6,10 +6,12 @@ const clientId = process.env.KAFKA_CLIENT_ID || 'order-service';
 const kafka = new Kafka({
   clientId,
   brokers: [broker],
+  connectionTimeout: 1500,
+  requestTimeout: 2000,
   logLevel: logLevel.NOTHING, // Masque les logs internes de retry de KafkaJS
   retry: {
-    initialRetryTime: 300,
-    retries: 5,
+    initialRetryTime: 200,
+    retries: 1,
   },
 });
 
@@ -18,17 +20,29 @@ const producer = kafka.producer({
 });
 
 let isConnected = false;
+let connectPromise = null;
+
+producer.on('producer.disconnect', () => {
+  isConnected = false;
+});
 
 // Connexion du Producer au démarrage du service
 async function connectKafkaProducer() {
   if (isConnected) return;
-  try {
-    await producer.connect();
-    isConnected = true;
-    console.log(`[Kafka] Producer connecté au broker ${broker} (topic : market.orders)`);
-  } catch (err) {
-    console.warn(`[Kafka] Impossible de se connecter au broker ${broker} :`, err.message);
-  }
+  if (connectPromise) return connectPromise;
+  connectPromise = (async () => {
+    try {
+      await producer.connect();
+      isConnected = true;
+      console.log(`[Kafka] Producer connecté au broker ${broker} (topic : market.orders)`);
+    } catch (err) {
+      isConnected = false;
+      console.warn(`[Kafka] Impossible de se connecter au broker ${broker} :`, err.message);
+    } finally {
+      connectPromise = null;
+    }
+  })();
+  return connectPromise;
 }
 
 // Déconnexion propre
@@ -50,9 +64,8 @@ async function disconnectKafkaProducer() {
  */
 async function publishOrderEvent(eventName, orderData) {
   if (!isConnected) {
-    try {
-      await connectKafkaProducer();
-    } catch {
+    await connectKafkaProducer();
+    if (!isConnected) {
       console.warn(`[Kafka] Message non envoyé (Kafka non disponible) : ${eventName}`);
       return;
     }
@@ -85,6 +98,7 @@ async function publishOrderEvent(eventName, orderData) {
 
     console.log(`[Kafka] Événement '${eventName}' publié sur 'market.orders' (Commande: ${orderData.order_id})`);
   } catch (err) {
+    isConnected = false;
     console.error(`[Kafka] Échec publication événement '${eventName}' :`, err.message);
   }
 }

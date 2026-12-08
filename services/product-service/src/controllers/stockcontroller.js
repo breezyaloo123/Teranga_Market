@@ -1,4 +1,4 @@
-const Product = require('../models/catalog');
+const Product = require('../models/Catalog');
 const { deleteProductFromStock } = require('../models/stock');
 
 const {
@@ -44,10 +44,11 @@ const addStock = async (req, res) => {
 
 const updateStock = async (req, res) => {
   try {
+    const qty = req.body.quantity_on_hand !== undefined ? req.body.quantity_on_hand : req.body.quantity;
     const stock = await saveStock(
       req.params.productId,
       req.params.warehouseId,
-      req.body.quantity
+      qty
     );
     if (!stock) {
       return res.status(404).json({ message: 'Stock non trouvé' });

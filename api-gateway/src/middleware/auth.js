@@ -6,6 +6,12 @@ const PUBLIC_ROUTES = [
   { method: 'POST', path: '/api/auth/refresh' },
   { method: 'POST', path: '/api/users' },
   { method: 'POST', path: '/api/auth/register' },
+  { method: 'POST', path: '/v1/auth/login' },
+  { method: 'POST', path: '/v1/auth/refresh' },
+  { method: 'POST', path: '/v1/auth/register' },
+  { method: 'GET', path: '/v1/platform/health' },
+  { method: 'GET', path: '/v1/promotions/active' },
+  { method: 'GET', path: '/api/promotions/active' },
 ];
 
 function normalizePath(originalUrl) {
@@ -22,14 +28,19 @@ function isPublicRoute(req) {
 
 /**
  * Middleware central d'authentification JWT à l'entrée de l'API Gateway.
- * Laisse passer uniquement les routes publiques (login / inscription).
+ * Laisse passer les routes publiques, ainsi que /graphql sans en-tête (Product Service protège les mutations).
  */
 function authenticateGateway(req, res, next) {
   if (isPublicRoute(req)) {
     return next();
   }
 
+  const reqPath = normalizePath(req.originalUrl);
   const header = req.headers.authorization || '';
+  if (reqPath === '/graphql' && !header && !req.headers['x-api-key']) {
+    return next();
+  }
+
   const [scheme, token] = header.split(' ');
 
   if (scheme !== 'Bearer' || !token) {
@@ -41,6 +52,12 @@ function authenticateGateway(req, res, next) {
 
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    if (payload.typ && payload.typ !== 'access') {
+      return res.status(401).json({
+        error: 'unauthorized',
+        message: "Jeton refusé par l'API Gateway : type de jeton invalide.",
+      });
+    }
     req.user = {
       id: payload.sub,
       email: payload.email,

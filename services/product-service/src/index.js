@@ -4,7 +4,7 @@ const path = require('path');
 const http = require('http');
 const cors = require('cors');
 const mongoose = require('mongoose');
-const { startSyncCron } = require('./job/productJob');
+const { startSyncCron, runProductsSync } = require('./job/productJob');
 
 // 1. Imports Apollo Server
 const { ApolloServer } = require('@apollo/server');
@@ -25,7 +25,7 @@ if (!process.env.JWT_SECRET) {
 const stockRoutes = require('./routes/stockRoutes');
 const warehouseRoutes = require('./routes/warehouseRoutes');
 const catalogRoutes = require('./routes/catalogRoutes');
-const { authenticate } = require('./middleware/auth');
+const { authenticate, optionalAuthenticate } = require('./middleware/auth');
 
 const connectDB = require('./config/db');
 const { connectPostgres, pool } = require('./config/postgres');
@@ -92,7 +92,10 @@ const startServer = async () => {
       throw new Error('Ni PostgreSQL ni MongoDB ne sont joignables.');
     }
 
-    // Démarrage du batch de synchronisation quotidien
+    // Synchronisation initiale puis planification du batch quotidien
+    if (mongoConnected && postgresConnected) {
+      await runProductsSync();
+    }
     startSyncCron();
 
     // 3. Initialisation et démarrage d'Apollo Server
@@ -104,12 +107,12 @@ const startServer = async () => {
 
     await server.start();
 
-    // 4. Intégration du middleware GraphQL protégé sur la route /graphql
+    // 4. Intégration du middleware GraphQL (lectures publiques, mutations contrôlées par le resolver)
     app.use(
       '/graphql',
       cors(),
       express.json(),
-      authenticate,
+      optionalAuthenticate,
       expressMiddleware(server, {
         context: async ({ req }) => ({ user: req.user }),
       })

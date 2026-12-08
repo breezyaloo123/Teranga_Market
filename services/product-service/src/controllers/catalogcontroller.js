@@ -1,4 +1,4 @@
-const Catalog = require('../models/catalog');
+const Catalog = require('../models/Catalog');
 const {
   fetchAllProducts,
   fetchProductById,
@@ -76,10 +76,49 @@ const deleteProduct = async (req, res) => {
   }
 };
 
+const syncBlackFriday = async (req, res) => {
+  try {
+    const active = Boolean(req.body?.active);
+    const discountPct = active ? Math.min(90, Math.max(0, Number(req.body?.discount_pct ?? 0))) : 0;
+    const label = active ? String(req.body?.label || `Black Friday -${discountPct}%`) : '';
+    const promoCode = active ? String(req.body?.promo_code || 'BF2026').toUpperCase() : '';
+    const productIds = Array.isArray(req.body?.product_ids) && req.body.product_ids.length > 0
+      ? req.body.product_ids.map(Number).filter(Number.isFinite)
+      : null;
+
+    const filter = productIds ? { product_id: { $in: productIds } } : { status: 'active' };
+    const nowFrench = new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
+    const result = await Catalog.updateMany(filter, {
+      $set: {
+        black_friday: {
+          active,
+          label,
+          discount_pct: discountPct,
+          promo_code: promoCode,
+        },
+        updatedAt: nowFrench,
+      },
+    });
+
+    return res.json({
+      active,
+      discount_pct: discountPct,
+      label,
+      promo_code: promoCode,
+      matched_count: result.matchedCount,
+      modified_count: result.modifiedCount,
+    });
+  } catch (error) {
+    console.error('Erreur lors de la synchronisation Black Friday :', error);
+    return res.status(500).json({ message: 'Erreur lors de la mise à jour Black Friday dans MongoDB' });
+  }
+};
+
 module.exports = {
   listProducts,
   readProduct,
   addProduct,
   updateProduct,
   deleteProduct,
+  syncBlackFriday,
 };
