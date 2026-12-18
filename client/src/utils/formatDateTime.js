@@ -36,3 +36,34 @@ export function formatFranceDate(value) {
     ? parsed.toLocaleDateString('fr-FR', { timeZone: FRANCE_TIME_ZONE })
     : String(value);
 }
+
+const franceMinutePartsFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: FRANCE_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+export function getFranceMinuteBucket(value) {
+  const parsed = parseServerTimestamp(value);
+  if (!parsed) {
+    const rawDate = String(value || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      const [y, m, d] = rawDate.split('-');
+      return { sortKey: `${rawDate} 00:00`, label: `${d}/${m} 00:00` };
+    }
+    return { sortKey: '0000-00-00 00:00', label: '—' };
+  }
+  const parts = Object.fromEntries(
+    franceMinutePartsFormatter.formatToParts(parsed).map((p) => [p.type, p.value])
+  );
+  const hour = parts.hour === '24' ? '00' : parts.hour;
+  const minute = parts.minute || '00';
+  return {
+    sortKey: `${parts.year}-${parts.month}-${parts.day} ${hour}:${minute}`,
+    label: `${parts.day}/${parts.month} ${hour}:${minute}`,
+  };
+}

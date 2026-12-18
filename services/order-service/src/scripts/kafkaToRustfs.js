@@ -1,26 +1,20 @@
-const path = require('path');
-const dotenv = require('dotenv');
-
-dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
-
-const { S3Client, PutObjectCommand, HeadBucketCommand, CreateBucketCommand } = require('@aws-sdk/client-s3');
+const { PutObjectCommand, HeadBucketCommand, CreateBucketCommand } = require('@aws-sdk/client-s3');
 const { Kafka, logLevel } = require('kafkajs');
+const { createRustfsClient } = require('./s3Client');
+const { promote } = require('./promoteLakehouse');
 
 // 1. Configuration du client S3 pour RustFS
-const s3 = new S3Client({
-  endpoint: process.env.RUSTFS_ENDPOINT || 'http://localhost:9000',
-  region: 'us-east-1',
-  credentials: {
-    accessKeyId: process.env.RUSTFS_ACCESS_KEY,
-    secretAccessKey: process.env.RUSTFS_SECRET_KEY,
-  },
-  forcePathStyle: true, // Obligatoire pour RustFS et MinIO
-});
+const s3 = createRustfsClient();
 
 // 2. Configuration du Consumer Kafka
+const kafkaBrokers = (process.env.KAFKA_BROKER || 'localhost:9092,localhost:9094,localhost:9096')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 const kafka = new Kafka({
   clientId: 'lakehouse-ingestion-worker',
-  brokers: [process.env.KAFKA_BROKER || 'localhost:9092'],
+  brokers: kafkaBrokers,
   logLevel: logLevel.NOTHING,
 });
 
@@ -43,8 +37,32 @@ async function ensureBucketsExist(bucketNames) {
   }
 }
 
+let promoting = false;
+let pendingPromotion = false;
+
+async function schedulePromotion() {
+  if (promoting) {
+    pendingPromotion = true;
+    return;
+  }
+  promoting = true;
+  try {
+    do {
+      pendingPromotion = false;
+      const stats = await promote({ quiet: true });
+      if (stats) {
+        console.log(
+          `[Lakehouse Médaillon] Promotion auto : ${stats.silverCount} commande(s) en silver, ${stats.rejectedCount} rejet(s) bronze, ${stats.goldDays} agrégat(s) gold.`
+        );
+      }
+    } while (pendingPromotion);
+  } finally {
+    promoting = false;
+  }
+}
+
 async function startIngestion() {
-  console.log('Démarrage du worker d\'ingestion Kafka ➔ RustFS (Zone Landing)...');
+  console.log('Démarrage du worker d\'ingestion Kafka ➔ RustFS (Landing + Promotion Médaillon auto)...');
 
   // 1. S'assurer que les 4 zones du Lakehouse existent dans RustFS
   await ensureBucketsExist(['landing', 'bronze', 'silver', 'gold']);
@@ -83,6 +101,7 @@ async function startIngestion() {
 
 
         console.log(`[Lakehouse Landing] Commande ${orderId} stockée avec succès -> landing/${s3Key}`);
+        await schedulePromotion();
       } catch (err) {
         console.error('Erreur lors du stockage dans RustFS :', err.message);
       }
@@ -90,14 +109,33 @@ async function startIngestion() {
   });
 }
 
-// Arrêt propre
-process.on('SIGINT', async () => {
-  console.log('\n Arrêt du worker d\'ingestion...');
-  await consumer.disconnect();
+let stopping = false;
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  console.log('\nArrêt du worker d\'ingestion Lakehouse...');
+  await consumer.disconnect().catch(() => {});
   process.exit(0);
-});
+}
 
-startIngestion().catch((err) => {
-  console.error(' Erreur fatale worker :', err.message);
-  process.exit(1);
-});
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+async function startWithRetry() {
+  while (!stopping) {
+    try {
+      await startIngestion();
+      return;
+    } catch (err) {
+      console.warn(`[Lakehouse] Kafka ou RustFS indisponible (${err.message}). Nouvelle tentative dans 5s...`);
+      await consumer.disconnect().catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+    }
+  }
+}
+
+if (require.main === module) {
+  startWithRetry();
+}
+
+module.exports = { startIngestion, schedulePromotion };

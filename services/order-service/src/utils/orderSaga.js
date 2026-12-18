@@ -114,7 +114,13 @@ async function processOrder(b, log) {
     status: 'paid',
     total_cents: total,
     discount_cents: discountTotal,
-    items: lines,
+    items: lines.map((l) => ({
+      order_item_id: l.id,
+      product_id: l.product_id,
+      quantity: l.quantity,
+      unit_price_cents: l.unit,
+      item_discount_cents: l.discount,
+    })),
   }).catch((e) => log.warn({ orderId, err: e.message }, 'publication Kafka ORDER_CREATED échouée'));
 
   let kafkaWaitTimer;

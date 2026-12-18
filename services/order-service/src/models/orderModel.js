@@ -34,7 +34,7 @@ async function list({ status, customer_id: customerId, store_id: storeId, from, 
   const { rows } = await pool.query(
     `SELECT order_id, customer_id, store_id, channel_id, order_date::text AS order_date, status, total_cents, discount_cents, created_at
      FROM orders ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-     ORDER BY order_date DESC, created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
+     ORDER BY orders.order_date DESC, orders.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
   return rows;
 }
 

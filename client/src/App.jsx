@@ -26,7 +26,7 @@ export default function App() {
         <Route path="/produits" element={<ProductsPage />} />
         <Route path="/produits/:productId" element={<ProductDetailsPage />} />
         <Route path="/panier" element={<CartPage />} />
-        <Route path="/commande" element={<RequireAuth allowedRoles={CUSTOMER_ROLES}><CheckoutPage /></RequireAuth>} />
+        <Route path="/commande" element={<RequireAuth allowedRoles={[...CUSTOMER_ROLES, 'admin']}><CheckoutPage /></RequireAuth>} />
         <Route path="/connexion" element={<LoginPage />} />
         <Route path="/inscription" element={<RegisterPage />} />
       </Route>
@@ -34,9 +34,9 @@ export default function App() {
       {/* Toute la zone /admin est réservée à l'équipe Market (rôles de la matrice RBAC). */}
       <Route path="/admin" element={<RequireAuth allowedRoles={STAFF_ROLES}><AdminLayout /></RequireAuth>}>
         <Route index element={<AdminDashboardPage />} />
-        <Route path="commandes" element={<RequireAuth allowedRoles={['admin', 'analyst', 'logistics', 'service_account']}><AdminOrdersPage /></RequireAuth>} />
+        <Route path="commandes" element={<RequireAuth allowedRoles={['admin', 'analyst', 'logistics']}><AdminOrdersPage /></RequireAuth>} />
         <Route path="catalogue" element={<AdminProductsPage />} />
-        <Route path="logistique" element={<AdminLogisticsPage />} />
+        <Route path="logistique" element={<RequireAuth allowedRoles={['admin', 'analyst', 'logistics']}><AdminLogisticsPage /></RequireAuth>} />
         <Route path="observabilite" element={<AdminObservabilityPage />} />
         <Route path="utilisateurs" element={<RequireAuth allowedRoles={['admin']}><AdminUsersPage /></RequireAuth>} />
         {/* Anciennes adresses conservées pour ne pas casser les favoris. */}

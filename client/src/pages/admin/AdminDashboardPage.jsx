@@ -2,7 +2,6 @@ import {
   Activity,
   AlertTriangle,
   Boxes,
-  CircleDollarSign,
   Receipt,
   RefreshCw,
   ShoppingCart,
@@ -16,7 +15,7 @@ import useApiData from '../../hooks/useApiData.js';
 import { fetchOrders, fetchPlatformHealth, fetchStreamingAnalytics } from '../../services/adminService.js';
 import { fetchProducts } from '../../services/productService.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
-import { formatFranceTime } from '../../utils/formatDateTime.js';
+import { formatFranceTime, getFranceMinuteBucket } from '../../utils/formatDateTime.js';
 import { ORDER_STATUS_LABELS } from './AdminOrdersPage.jsx';
 
 // Taille de l'échantillon lu : le plafond de l'API (limit ≤ 100).
@@ -81,7 +80,7 @@ export default function AdminDashboardPage() {
     ? formatFranceTime(streaming.data.streaming.updated_at)
     : null;
 
-  // Timeline du graphique CA : priorité aux fenêtres Spark Streaming si disponibles, sinon agrégation par date.
+  // Timeline du graphique CA : priorité aux fenêtres Spark Streaming si actives, sinon agrégation par minute (Europe/Paris).
   const chartPoints = useMemo(() => {
     if (sparkWindows.length > 0) {
       return [...sparkWindows]
@@ -98,21 +97,22 @@ export default function AdminDashboardPage() {
 
     const grouped = new Map();
     for (const order of validOrders) {
-      const dateKey = String(order.order_date || order.created_at || '').slice(0, 10) || '—';
-      const entry = grouped.get(dateKey) || { key: dateKey, caCents: 0, count: 0 };
+      const bucket = getFranceMinuteBucket(order.created_at || order.order_date);
+      const entry = grouped.get(bucket.sortKey) || {
+        key: bucket.sortKey,
+        label: bucket.label,
+        caCents: 0,
+        count: 0,
+        source: 'orders',
+      };
       entry.caCents += Number(order.total_cents || 0);
       entry.count += 1;
-      grouped.set(dateKey, entry);
+      grouped.set(bucket.sortKey, entry);
     }
 
     return [...grouped.values()]
       .sort((a, b) => a.key.localeCompare(b.key))
-      .slice(-8)
-      .map((entry) => ({
-        ...entry,
-        label: entry.key.length === 10 ? `${entry.key.slice(8, 10)}/${entry.key.slice(5, 7)}` : entry.key,
-        source: 'orders',
-      }));
+      .slice(-8);
   }, [sparkWindows, validOrders]);
 
   const maxCaCents = Math.max(1, ...chartPoints.map((p) => p.caCents));
@@ -215,10 +215,9 @@ export default function AdminDashboardPage() {
         <section className="dashboard-panel" aria-label="Évolution du chiffre d'affaires">
           <div className="health-head">
             <div>
-              <p className="eyebrow">{sparkWindows.length > 0 ? 'Spark Streaming (1 min)' : 'Historique commandes'}</p>
+              <p className="eyebrow">{sparkWindows.length > 0 ? 'Spark Streaming (1 min)' : 'Commandes par minute'}</p>
               <h2>Évolution du Chiffre d’Affaires</h2>
             </div>
-            <CircleDollarSign size={20} className="chart-head-icon" aria-hidden="true" />
           </div>
 
           {chartPoints.length === 0 ? (

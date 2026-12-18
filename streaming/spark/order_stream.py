@@ -10,7 +10,9 @@ from pyspark.sql import functions as F
 from pyspark.sql.types import ArrayType, LongType, StringType, StructField, StructType
 
 
-KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:19092")
+KAFKA_BOOTSTRAP_SERVERS = os.getenv(
+    "KAFKA_BOOTSTRAP_SERVERS", "kafka:29092,kafka-2:29092,kafka-3:29092"
+)
 KAFKA_TOPIC = os.getenv("KAFKA_TOPIC", "market.orders")
 CHECKPOINT_ROOT = os.getenv("CHECKPOINT_ROOT", "/opt/spark/checkpoints/orders")
 
@@ -55,8 +57,13 @@ def build_spark() -> SparkSession:
     secret_key = os.getenv(
         "RUSTFS_SECRET_KEY", "teranga-local-secret-change-before-production"
     )
+    ssl_enabled = os.getenv(
+        "RUSTFS_SSL_ENABLED",
+        "true" if endpoint.lower().startswith("https://") else "false",
+    )
+    sse_algorithm = os.getenv("RUSTFS_SSE_ALGORITHM", "").strip()
 
-    return (
+    builder = (
         SparkSession.builder.appName("teranga-market-order-stream")
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.shuffle.partitions", "2")
@@ -64,12 +71,16 @@ def build_spark() -> SparkSession:
         .config("spark.hadoop.fs.s3a.access.key", access_key)
         .config("spark.hadoop.fs.s3a.secret.key", secret_key)
         .config("spark.hadoop.fs.s3a.path.style.access", "true")
-        .config("spark.hadoop.fs.s3a.connection.ssl.enabled", "false")
+        .config("spark.hadoop.fs.s3a.connection.ssl.enabled", ssl_enabled)
         .config("spark.hadoop.fs.s3a.endpoint.region", "us-east-1")
         .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
         .config("spark.delta.logStore.class", "io.delta.storage.S3SingleDriverLogStore")
-        .getOrCreate()
     )
+    if sse_algorithm:
+        builder = builder.config(
+            "spark.hadoop.fs.s3a.server-side-encryption-algorithm", sse_algorithm
+        )
+    return builder.getOrCreate()
 
 
 def read_kafka(spark: SparkSession) -> DataFrame:
@@ -172,12 +183,28 @@ def upsert_metrics(batch: DataFrame, batch_id: int) -> None:
     )
 
 
+def pseudonymize_pii(df: DataFrame) -> DataFrame:
+    """Pseudonymise customer_id de maniere deterministe avant la zone Silver/Gold (RGPD)."""
+    salt = os.getenv("LAKEHOUSE_PII_SALT", "teranga-dev-pii-salt")
+    return df.withColumn(
+        "customer_id",
+        F.concat(
+            F.lit("anon_"),
+            F.substring(
+                F.sha2(F.concat(F.lit(salt), F.lit(":"), F.coalesce(F.col("customer_id"), F.lit(""))), 256),
+                1,
+                16,
+            ),
+        ),
+    )
+
+
 def main() -> None:
     spark = build_spark()
     spark.sparkContext.setLogLevel(os.getenv("SPARK_LOG_LEVEL", "WARN"))
     raw = read_kafka(spark)
     staging = validate(raw)
-    valid = staging.filter("is_valid")
+    valid = pseudonymize_pii(staging.filter("is_valid"))
 
     # Watermark borne l'etat ; dropDuplicates est une operation stateful.
     curated = valid.withWatermark("event_timestamp", "2 minutes").dropDuplicates(

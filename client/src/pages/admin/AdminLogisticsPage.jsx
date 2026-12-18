@@ -1,10 +1,12 @@
-import { AlertTriangle, Warehouse } from 'lucide-react';
-import { useMemo } from 'react';
+import { AlertTriangle, Check, Pencil, Warehouse, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import LoadingState from '../../components/common/LoadingState.jsx';
 import PageIntro from '../../components/common/PageIntro.jsx';
 import useApiData from '../../hooks/useApiData.js';
-import { fetchLogistics } from '../../services/adminService.js';
+import useAuth from '../../hooks/useAuth.js';
+import { fetchLogistics, updateProductStock } from '../../services/adminService.js';
+import { hasAnyRole } from '../../utils/roles.js';
 
 // Seuil métier de l'énoncé : un entrepôt rempli à 90 % ou plus est « proche de la saturation ».
 export const SATURATION_THRESHOLD = 0.9;
@@ -14,6 +16,49 @@ const numberFormatter = new Intl.NumberFormat('fr-FR');
 
 export default function AdminLogisticsPage() {
   const { data, isLoading, error, retry } = useApiData(fetchLogistics);
+  const { accessToken, user } = useAuth();
+  const canEditStock = hasAnyRole(user, ['admin', 'logistics']);
+  const [editingKey, setEditingKey] = useState(null);
+  const [qtyInput, setQtyInput] = useState('');
+  const [savingKey, setSavingKey] = useState(null);
+  const [stockNotice, setStockNotice] = useState('');
+  const [stockError, setStockError] = useState('');
+
+  const startEdit = (stock) => {
+    setStockNotice('');
+    setStockError('');
+    setEditingKey(`${stock.product_id}-${stock.warehouse_id}`);
+    setQtyInput(String(stock.quantity_on_hand));
+  };
+
+  const handleSaveStock = async (stock) => {
+    const key = `${stock.product_id}-${stock.warehouse_id}`;
+    const parsed = Number(qtyInput);
+    if (!Number.isInteger(parsed) || parsed < 0) {
+      setStockError('La quantité en stock doit être un entier positif ou nul.');
+      return;
+    }
+    setStockError('');
+    setStockNotice('');
+    setSavingKey(key);
+    try {
+      await updateProductStock({
+        token: accessToken,
+        productId: stock.product_id,
+        warehouseId: stock.warehouse_id,
+        quantityOnHand: parsed,
+      });
+      setEditingKey(null);
+      setStockNotice(`Stock du produit #${stock.product_id} (${stock.warehouse_id}) mis à jour à ${parsed} unité(s).`);
+      retry();
+    } catch (err) {
+      setStockError(err.code === 'forbidden'
+        ? 'Votre rôle ne permet pas de modifier le stock (admin ou logistics requis).'
+        : err.message);
+    } finally {
+      setSavingKey(null);
+    }
+  };
 
   // Le taux de remplissage est calculé ici à partir des quantités réelles :
   // somme des quantity_on_hand de l'entrepôt ÷ capacity_units.
@@ -41,7 +86,12 @@ export default function AdminLogisticsPage() {
         eyebrow="Logistique"
         title="Entrepôts et stocks"
         description="Capacités et quantités lues dans PostgreSQL (schéma inventory). Le remplissage est calculé à partir des quantités réelles."
-      />
+      >
+        {!canEditStock && <span className="admin-readonly-badge">Lecture seule pour votre rôle</span>}
+      </PageIntro>
+
+      {stockNotice && <p className="form-message form-message-success" role="status">{stockNotice}</p>}
+      {stockError && <p className="form-message form-message-error" role="alert">{stockError}</p>}
 
       {isLoading ? (
         <LoadingState message="Chargement des entrepôts et des stocks…" />
@@ -117,36 +167,87 @@ export default function AdminLogisticsPage() {
               description="Les entrepôts existent, mais la table inventory.stock est vide."
             />
           ) : (
-            <section className="admin-products-panel admin-stocks" aria-label="Stock par produit et entrepôt">
+            <section className={`admin-products-panel admin-stocks${canEditStock ? ' has-actions' : ''}`} aria-label="Stock par produit et entrepôt">
               <div className="admin-products-header" aria-hidden="true">
                 <span>Produit</span>
                 <span>Entrepôt</span>
                 <span>En stock</span>
                 <span>Réservé</span>
                 <span>Disponible</span>
+                {canEditStock && <span>Actions</span>}
               </div>
               <div className="admin-products-list">
-                {stocks.map((stock) => (
-                  <article className="admin-products-row" key={`${stock.product_id}-${stock.warehouse_id}`}>
-                    <div className="admin-product-field admin-product-reference" data-label="Produit">
-                      <strong>#{stock.product_id}</strong>
-                    </div>
-                    <div className="admin-product-field" data-label="Entrepôt">
-                      <span>{stock.warehouse_id}</span>
-                    </div>
-                    <div className="admin-product-field" data-label="En stock">
-                      <span>{numberFormatter.format(stock.quantity_on_hand)}</span>
-                    </div>
-                    <div className="admin-product-field" data-label="Réservé">
-                      <span>{numberFormatter.format(stock.quantity_reserved)}</span>
-                    </div>
-                    <div className="admin-product-field" data-label="Disponible">
-                      {stock.available <= 0
-                        ? <span className="admin-status-badge is-inactive">Rupture</span>
-                        : <strong>{numberFormatter.format(stock.available)}</strong>}
-                    </div>
-                  </article>
-                ))}
+                {stocks.map((stock) => {
+                  const rowKey = `${stock.product_id}-${stock.warehouse_id}`;
+                  const isEditing = editingKey === rowKey;
+                  const isSaving = savingKey === rowKey;
+                  return (
+                    <article className="admin-products-row" key={rowKey}>
+                      <div className="admin-product-field admin-product-reference" data-label="Produit">
+                        <strong>#{stock.product_id}</strong>
+                      </div>
+                      <div className="admin-product-field" data-label="Entrepôt">
+                        <span>{stock.warehouse_id}</span>
+                      </div>
+                      <div className="admin-product-field" data-label="En stock">
+                        {isEditing ? (
+                          <input
+                            className="admin-stock-input"
+                            type="number"
+                            min={stock.quantity_reserved}
+                            step="1"
+                            value={qtyInput}
+                            onChange={(e) => setQtyInput(e.target.value)}
+                            aria-label={`Nouvelle quantité en stock pour #${stock.product_id}`}
+                          />
+                        ) : (
+                          <span>{numberFormatter.format(stock.quantity_on_hand)}</span>
+                        )}
+                      </div>
+                      <div className="admin-product-field" data-label="Réservé">
+                        <span>{numberFormatter.format(stock.quantity_reserved)}</span>
+                      </div>
+                      <div className="admin-product-field" data-label="Disponible">
+                        {stock.available <= 0
+                          ? <span className="admin-status-badge is-inactive">Rupture</span>
+                          : <strong>{numberFormatter.format(stock.available)}</strong>}
+                      </div>
+                      {canEditStock && (
+                        <div className="admin-product-field admin-row-actions" data-label="Actions">
+                          {isEditing ? (
+                            <>
+                              <button
+                                className="admin-row-action"
+                                type="button"
+                                onClick={() => handleSaveStock(stock)}
+                                disabled={isSaving}
+                              >
+                                <Check size={15} aria-hidden="true" /> {isSaving ? '…' : 'Enregistrer'}
+                              </button>
+                              <button
+                                className="admin-row-action"
+                                type="button"
+                                onClick={() => { setEditingKey(null); setStockError(''); }}
+                                disabled={isSaving}
+                              >
+                                <X size={15} aria-hidden="true" /> Annuler
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              className="admin-row-action"
+                              type="button"
+                              onClick={() => startEdit(stock)}
+                              disabled={savingKey !== null}
+                            >
+                              <Pencil size={15} aria-hidden="true" /> Modifier
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             </section>
           )}

@@ -1,7 +1,7 @@
 // Rôles applicatifs définis dans l'énoncé (matrice RBAC) et dans auth.roles.
 // Le frontend ne fait que masquer ou rediriger : la vraie sécurité reste dans les API (401/403).
 export const CUSTOMER_ROLES = ['customer'];
-export const STAFF_ROLES = ['admin', 'logistics', 'analyst', 'catalog_manager', 'service_account'];
+export const STAFF_ROLES = ['admin', 'logistics', 'analyst', 'catalog_manager'];
 
 export const ROLE_LABELS = {
   admin: 'Administrateur',

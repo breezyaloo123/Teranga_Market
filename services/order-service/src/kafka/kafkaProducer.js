@@ -1,11 +1,12 @@
 const { Kafka, Partitioners, logLevel } = require('kafkajs');
 
-const broker = process.env.KAFKA_BROKER || 'localhost:9092';
+const rawBrokers = process.env.KAFKA_BROKER || 'localhost:9092,localhost:9094,localhost:9096';
+const brokers = rawBrokers.split(',').map((s) => s.trim()).filter(Boolean);
 const clientId = process.env.KAFKA_CLIENT_ID || 'order-service';
 
 const kafka = new Kafka({
   clientId,
-  brokers: [broker],
+  brokers,
   connectionTimeout: 1500,
   requestTimeout: 2000,
   logLevel: logLevel.NOTHING, // Masque les logs internes de retry de KafkaJS
@@ -34,10 +35,10 @@ async function connectKafkaProducer() {
     try {
       await producer.connect();
       isConnected = true;
-      console.log(`[Kafka] Producer connecté au broker ${broker} (topic : market.orders)`);
+      console.log(`[Kafka] Producer connecté au cluster ${brokers.join(', ')} (topic : market.orders)`);
     } catch (err) {
       isConnected = false;
-      console.warn(`[Kafka] Impossible de se connecter au broker ${broker} :`, err.message);
+      console.warn(`[Kafka] Impossible de se connecter au cluster ${brokers.join(', ')} :`, err.message);
     } finally {
       connectPromise = null;
     }

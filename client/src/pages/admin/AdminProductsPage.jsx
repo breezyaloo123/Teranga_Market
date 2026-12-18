@@ -1,4 +1,4 @@
-import { Flame, Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Flame, Pencil, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import EmptyState from '../../components/common/EmptyState.jsx';
@@ -8,6 +8,7 @@ import ProductForm from '../../components/admin/ProductForm.jsx';
 import useAuth from '../../hooks/useAuth.js';
 import useBlackFriday, { computeProductBlackFriday } from '../../hooks/useBlackFriday.js';
 import { configureBlackFriday } from '../../services/adminService.js';
+import { deleteProduct } from '../../services/productService.js';
 import { hasAnyRole } from '../../utils/roles.js';
 import useProducts from '../../hooks/useProducts.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
@@ -55,8 +56,12 @@ export default function AdminProductsPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const { accessToken, user } = useAuth();
   const canWrite = hasAnyRole(user, CATALOG_WRITERS);
+  const canReadLogistics = hasAnyRole(user, ['admin', 'analyst', 'logistics']);
   // null = pas de formulaire ; 'new' = création ; un objet produit = modification.
   const [editing, setEditing] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [actionError, setDeleteError] = useState('');
   const [notice, setNotice] = useState('');
   const [bfForm, setBfForm] = useState({
     promo_id: 'BF2026',
@@ -118,8 +123,28 @@ export default function AdminProductsPage() {
 
   const openForm = (target) => {
     setNotice('');
+    setDeleteError('');
+    setConfirmDeleteId(null);
     setEditing(target);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDeleteProduct = async (product) => {
+    setDeleteError('');
+    setNotice('');
+    setDeletingId(product.product_id);
+    try {
+      await deleteProduct(product.product_id, { token: accessToken });
+      setConfirmDeleteId(null);
+      setNotice(`Produit #${product.product_id} (${product.name}) supprimé de MongoDB.`);
+      retry();
+    } catch (err) {
+      setDeleteError(err.code === 'FORBIDDEN'
+        ? 'Votre rôle ne permet pas de supprimer un produit (admin ou catalog_manager requis).'
+        : err.message);
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const statuses = useMemo(
@@ -168,6 +193,7 @@ export default function AdminProductsPage() {
       </PageIntro>
 
       {notice && <p className="form-message form-message-success" role="status">{notice}</p>}
+      {actionError && <p className="form-message form-message-error" role="alert">{actionError}</p>}
 
       {canWrite && (
         <section className="dashboard-panel bf-admin-panel" aria-label="Gestion campagne Black Friday">
@@ -385,13 +411,50 @@ export default function AdminProductsPage() {
                         )}
                       </div>
                       <div className="admin-product-field" data-label="Stock">
-                        <Link className="admin-inline-link" to="/admin/logistique">Voir la logistique</Link>
+                        {canReadLogistics ? (
+                          <Link className="admin-inline-link" to="/admin/logistique">Voir la logistique</Link>
+                        ) : (
+                          <span className="admin-field-muted">
+                            {product.in_stock === false ? 'Rupture' : `${product.stock_available ?? '—'} dispo.`}
+                          </span>
+                        )}
                       </div>
-                      <div className="admin-product-field" data-label={canWrite ? 'Actions' : ''}>
+                      <div className="admin-product-field admin-row-actions" data-label={canWrite ? 'Actions' : ''}>
                         {canWrite && (
-                          <button className="admin-row-action" type="button" onClick={() => openForm(product)} disabled={editing !== null}>
-                            <Pencil size={16} aria-hidden="true" /> Modifier
-                          </button>
+                          <>
+                            <button className="admin-row-action" type="button" onClick={() => openForm(product)} disabled={editing !== null || deletingId === product.product_id}>
+                              <Pencil size={16} aria-hidden="true" /> Modifier
+                            </button>
+                            {confirmDeleteId === product.product_id ? (
+                              <>
+                                <button
+                                  className="admin-row-action is-danger"
+                                  type="button"
+                                  onClick={() => handleDeleteProduct(product)}
+                                  disabled={deletingId === product.product_id}
+                                >
+                                  {deletingId === product.product_id ? 'Suppression…' : 'Confirmer'}
+                                </button>
+                                <button
+                                  className="admin-row-action"
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  disabled={deletingId === product.product_id}
+                                >
+                                  Annuler
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                className="admin-row-action is-danger"
+                                type="button"
+                                onClick={() => { setDeleteError(''); setConfirmDeleteId(product.product_id); }}
+                                disabled={editing !== null || deletingId !== null}
+                              >
+                                <Trash2 size={16} aria-hidden="true" /> Supprimer
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </article>

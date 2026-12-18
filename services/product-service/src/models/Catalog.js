@@ -32,4 +32,7 @@ const productSchema = new mongoose.Schema(
   }
 );
 
+productSchema.index({ category: 1, status: 1, product_id: 1 });
+productSchema.index({ status: 1, 'black_friday.active': 1 });
+
 module.exports = mongoose.model('Product', productSchema);

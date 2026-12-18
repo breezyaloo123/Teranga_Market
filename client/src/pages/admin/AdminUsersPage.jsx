@@ -1,15 +1,15 @@
-import { UserPlus } from 'lucide-react';
+import { UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import LoadingState from '../../components/common/LoadingState.jsx';
 import PageIntro from '../../components/common/PageIntro.jsx';
 import useApiData from '../../hooks/useApiData.js';
 import useAuth from '../../hooks/useAuth.js';
-import { createAdminUser, fetchRoles, fetchUsers, grantUserRole } from '../../services/adminService.js';
+import { createAdminUser, fetchRoles, fetchUsers, grantUserRole, revokeUserRole } from '../../services/adminService.js';
 import { formatRoles, ROLE_LABELS } from '../../utils/roles.js';
 
 export default function AdminUsersPage() {
-  const { accessToken } = useAuth();
+  const { accessToken, user: currentUser } = useAuth();
   const usersQuery = useApiData(fetchUsers);
   const rolesQuery = useApiData(fetchRoles);
 
@@ -61,6 +61,18 @@ export default function AdminUsersPage() {
     try {
       const updated = await grantUserRole({ token: accessToken, user_id: userId, role_name: roleName });
       setNotice(`Rôles mis à jour : ${formatRoles(updated.roles)}.`);
+      usersQuery.retry();
+    } catch (error) {
+      setFormError(error.message);
+    }
+  }
+
+  async function handleRevokeRole(userId, roleName) {
+    setNotice('');
+    setFormError('');
+    try {
+      const updated = await revokeUserRole({ token: accessToken, user_id: userId, role_name: roleName });
+      setNotice(`Rôle ${ROLE_LABELS[roleName] || roleName} retiré (${formatRoles(updated.roles) || 'aucun rôle'}).`);
       usersQuery.retry();
     } catch (error) {
       setFormError(error.message);
@@ -151,7 +163,32 @@ export default function AdminUsersPage() {
                   </span>
                 </div>
                 <div className="admin-product-field" data-label="Rôles">
-                  <span>{formatRoles(u.roles) || 'Aucun'}</span>
+                  {u.roles?.length ? (
+                    <div className="admin-role-chips">
+                      {u.roles.map((role) => {
+                        const isSelfAdmin = u.user_id === currentUser?.user_id && role === 'admin';
+                        const label = ROLE_LABELS[role] || role;
+                        return (
+                          <span className="admin-role-chip" key={role}>
+                            {label}
+                            {!isSelfAdmin && (
+                              <button
+                                type="button"
+                                className="admin-role-remove"
+                                onClick={() => handleRevokeRole(u.user_id, role)}
+                                aria-label={`Retirer le rôle ${label} à ${u.email}`}
+                                title={`Retirer le rôle ${label}`}
+                              >
+                                <X size={13} aria-hidden="true" />
+                              </button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <span>Aucun</span>
+                  )}
                 </div>
                 <div className="admin-product-field" data-label="Action">
                   <div className="admin-users-action">

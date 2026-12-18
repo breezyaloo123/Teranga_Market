@@ -1,18 +1,7 @@
-const path = require('path');
-const dotenv = require('dotenv');
-const { GetObjectCommand, ListObjectsV2Command, S3Client } = require('@aws-sdk/client-s3');
+const { GetObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
+const { createRustfsClient } = require('./s3Client');
 
-dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
-
-const s3 = new S3Client({
-  endpoint: process.env.RUSTFS_ENDPOINT || 'http://localhost:9000',
-  region: 'us-east-1',
-  credentials: {
-    accessKeyId: process.env.RUSTFS_ACCESS_KEY,
-    secretAccessKey: process.env.RUSTFS_SECRET_KEY,
-  },
-  forcePathStyle: true,
-});
+const s3 = createRustfsClient();
 
 async function readJson(bucket, key) {
   const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
@@ -35,6 +24,9 @@ async function main() {
 
   if (!bronze.metadata?.valid) throw new Error('Le dernier événement est invalide en bronze.');
   if (silver.order_id !== bronze.payload?.order_id) throw new Error('Incohérence bronze/silver.');
+  if (!String(silver.customer_id || '').startsWith('anon_')) {
+    throw new Error('Donnée personnelle customer_id non pseudonymisée en silver.');
+  }
   if (!Number.isInteger(gold.order_count) || gold.order_count < 1) {
     throw new Error('Agrégat gold invalide.');
   }

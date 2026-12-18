@@ -1,4 +1,11 @@
-const client = require('@prometheus-io/client');
+function resolvePromClient(explicitClient) {
+  if (explicitClient) return explicitClient;
+  try {
+    return require('@prometheus-io/client');
+  } catch {
+    return require('prom-client');
+  }
+}
 
 function normalizedRoute(req) {
   const rawPath = (req.originalUrl || req.url || '/').split('?')[0];
@@ -12,7 +19,8 @@ function normalizedRoute(req) {
   return segments.join('/') || '/';
 }
 
-function setupHttpMetrics(app, serviceName) {
+function setupHttpMetrics(app, serviceName, explicitClient) {
+  const client = resolvePromClient(explicitClient);
   const registry = new client.Registry();
   client.collectDefaultMetrics({
     register: registry,

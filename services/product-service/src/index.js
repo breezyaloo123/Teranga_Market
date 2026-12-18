@@ -4,6 +4,8 @@ const path = require('path');
 const http = require('http');
 const cors = require('cors');
 const mongoose = require('mongoose');
+const promClient = require('prom-client');
+const { setupHttpMetrics } = require('../../../observability/metrics');
 const { startSyncCron, runProductsSync } = require('./job/productJob');
 
 // 1. Imports Apollo Server
@@ -28,6 +30,7 @@ const catalogRoutes = require('./routes/catalogRoutes');
 const { authenticate, optionalAuthenticate } = require('./middleware/auth');
 
 const connectDB = require('./config/db');
+const { startMongoReconnectLoop } = require('./config/db');
 const { connectPostgres, pool } = require('./config/postgres');
 
 const app = express();
@@ -38,6 +41,7 @@ const httpServer = http.createServer(app);
 
 app.use(cors());
 app.use(express.json());
+setupHttpMetrics(app, 'product-service', promClient);
 
 // Santé du service (sans jeton)
 app.get('/health', async (_req, res) => {
@@ -96,6 +100,11 @@ const startServer = async () => {
     if (mongoConnected && postgresConnected) {
       await runProductsSync();
     }
+    startMongoReconnectLoop(async () => {
+      if (postgresConnected) {
+        await runProductsSync();
+      }
+    });
     startSyncCron();
 
     // 3. Initialisation et démarrage d'Apollo Server

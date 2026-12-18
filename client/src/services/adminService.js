@@ -25,6 +25,17 @@ export async function fetchLogistics({ token, signal }) {
   return { warehouses, stocks };
 }
 
+export function updateProductStock({ token, productId, warehouseId, quantityOnHand }) {
+  return apiRequest(`/v1/inventory/${encodeURIComponent(productId)}`, {
+    method: 'PUT',
+    token,
+    body: JSON.stringify({
+      warehouse_id: warehouseId,
+      quantity_on_hand: Number(quantityOnHand),
+    }),
+  });
+}
+
 export async function fetchUsers({ token, signal }) {
   const data = await apiRequest('/v1/admin/users', { token, signal });
   return Array.isArray(data) ? data : (data?.items ?? []);
@@ -46,6 +57,14 @@ export function createAdminUser({ token, email, password, roles }) {
 export function grantUserRole({ token, user_id, role_name }) {
   return apiRequest('/v1/admin/roles', {
     method: 'POST',
+    token,
+    body: JSON.stringify({ user_id, role_name }),
+  });
+}
+
+export function revokeUserRole({ token, user_id, role_name }) {
+  return apiRequest('/v1/admin/roles', {
+    method: 'DELETE',
     token,
     body: JSON.stringify({ user_id, role_name }),
   });

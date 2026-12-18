@@ -102,6 +102,12 @@ const UPDATE_PRODUCT_MUTATION = [
   '}',
 ].join('\n');
 
+const DELETE_PRODUCT_MUTATION = [
+  'mutation DeleteProduct($productId: Int!) {',
+  '  deleteProduct(product_id: $productId)',
+  '}',
+].join('\n');
+
 export async function createProduct(input, { token }) {
   const data = await graphqlRequest(CREATE_PRODUCT_MUTATION, { variables: { input }, token });
   return normalizeProduct(data.createProduct);
@@ -114,4 +120,13 @@ export async function updateProduct(productId, input, { token }) {
   });
   if (!data.updateProduct) throw new Error(`Le produit #${productId} n’existe plus dans le catalogue.`);
   return normalizeProduct(data.updateProduct);
+}
+
+export async function deleteProduct(productId, { token }) {
+  const data = await graphqlRequest(DELETE_PRODUCT_MUTATION, {
+    variables: { productId: Number(productId) },
+    token,
+  });
+  if (!data.deleteProduct) throw new Error(`Le produit #${productId} est introuvable.`);
+  return true;
 }

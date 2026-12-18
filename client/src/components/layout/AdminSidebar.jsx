@@ -8,9 +8,9 @@ import { hasAnyRole, STAFF_ROLES } from '../../utils/roles.js';
 // la vraie protection reste le contrôle du JWT par chaque microservice.
 export const ADMIN_LINKS = [
   { to: '/admin', label: 'Vue d’ensemble', icon: LayoutDashboard, end: true, roles: STAFF_ROLES },
-  { to: '/admin/commandes', label: 'Commandes', icon: ShoppingCart, roles: ['admin', 'analyst', 'logistics', 'service_account'] },
+  { to: '/admin/commandes', label: 'Commandes', icon: ShoppingCart, roles: ['admin', 'analyst', 'logistics'] },
   { to: '/admin/catalogue', label: 'Catalogue', icon: PackageSearch, roles: STAFF_ROLES },
-  { to: '/admin/logistique', label: 'Logistique', icon: Boxes, roles: STAFF_ROLES },
+  { to: '/admin/logistique', label: 'Logistique', icon: Boxes, roles: ['admin', 'analyst', 'logistics'] },
   { to: '/admin/observabilite', label: 'Observabilité', icon: Activity, roles: STAFF_ROLES },
   { to: '/admin/utilisateurs', label: 'Utilisateurs', icon: Users, roles: ['admin'] },
 ];

@@ -60,4 +60,8 @@ async function grantRole(userId, role) {
   await pool.query('INSERT INTO user_roles (user_id, role_name) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, role]);
 }
 
-module.exports = { findByEmail, findById, listUsers, listRoles, isActive, rolesOf, createWithRoles, grantRole };
+async function revokeRole(userId, role) {
+  await pool.query('DELETE FROM user_roles WHERE user_id = $1 AND role_name = $2', [userId, role]);
+}
+
+module.exports = { findByEmail, findById, listUsers, listRoles, isActive, rolesOf, createWithRoles, grantRole, revokeRole };

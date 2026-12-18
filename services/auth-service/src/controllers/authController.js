@@ -88,4 +88,14 @@ async function grantRole(req, res) {
   res.json({ user_id: userId, roles: await users.rolesOf(userId) });
 }
 
-module.exports = { register, login, refresh, me, getUsers, getRoles, createUser, grantRole };
+async function revokeRole(req, res) {
+  const { user_id: userId, role_name: role } = GrantRoleBody.parse(req.body);
+  if (userId === req.user.sub && role === 'admin') {
+    throw new HttpError(400, 'cannot_revoke_self_admin', 'Vous ne pouvez pas retirer votre propre rôle administrateur.');
+  }
+  await users.revokeRole(userId, role);
+  req.log.info({ actor: req.user.sub, action: 'revoke_role', target: userId, role }, 'audit');
+  res.json({ user_id: userId, roles: await users.rolesOf(userId) });
+}
+
+module.exports = { register, login, refresh, me, getUsers, getRoles, createUser, grantRole, revokeRole };

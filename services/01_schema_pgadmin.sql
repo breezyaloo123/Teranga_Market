@@ -86,6 +86,7 @@ CREATE TABLE orders_default PARTITION OF orders DEFAULT;
 CREATE INDEX idx_orders_customer_date ON orders (customer_id, order_date);
 CREATE INDEX idx_orders_store_date    ON orders (store_id, order_date);
 CREATE INDEX idx_orders_status        ON orders (status, order_date);
+CREATE INDEX idx_orders_date_created  ON orders (order_date DESC, created_at DESC);
 
 -- product_id n'a PAS de clé étrangère : le produit vit dans MongoDB (le code vérifie le lien).
 -- order_date est dupliquée ici pour pouvoir référencer la table partitionnée.

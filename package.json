@@ -5,7 +5,10 @@
   "description": "Projet E-commerce avec architecture microservices",
   "scripts": {
     "install:all": "npm install --prefix client && npm install --prefix api-gateway && npm install --prefix services/auth-service && npm install --prefix services/inventory-service && npm install --prefix services/product-service && npm install --prefix services/order-service && npm install --prefix services/payment-service",
-    "dev": "concurrently -n \"FRONT,GATEWAY,AUTH,INVENTORY,PRODUCT,ORDER,PAYMENT\" -c \"blue,green,yellow,white,magenta,cyan,red\" \"npm run dev --prefix client\" \"npm run dev --prefix api-gateway\" \"npm run dev --prefix services/auth-service\" \"npm run dev --prefix services/inventory-service\" \"npm run dev --prefix services/product-service\" \"npm run dev --prefix services/order-service\" \"npm run dev --prefix services/payment-service\""
+    "dev": "concurrently -n \"FRONT,GATEWAY,AUTH,INVENTORY,PRODUCT,ORDER,PAYMENT,LAKEHOUSE\" -c \"blue,green,yellow,white,magenta,cyan,red,gray\" \"npm run dev --prefix client\" \"npm run dev --prefix api-gateway\" \"npm run dev --prefix services/auth-service\" \"npm run dev --prefix services/inventory-service\" \"npm run dev --prefix services/product-service\" \"npm run dev --prefix services/order-service\" \"npm run dev --prefix services/payment-service\" \"npm run lakehouse:worker\"",
+    "lakehouse:worker": "node services/order-service/src/scripts/kafkaToRustfs.js",
+    "lakehouse:promote": "node services/order-service/src/scripts/promoteLakehouse.js",
+    "lakehouse:verify": "node services/order-service/src/scripts/verifyLakehouse.js"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

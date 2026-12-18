@@ -1,5 +1,6 @@
 const express = require('express');
 const fs = require('fs');
+const http = require('http');
 const net = require('net');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -7,6 +8,8 @@ const morgan = require('morgan');
 const dotenv = require('dotenv');
 const path = require('path');
 const { createProxyMiddleware } = require('http-proxy-middleware');
+const promClient = require('prom-client');
+const { setupHttpMetrics } = require('../../observability/metrics');
 
 // Chargement des variables d'environnement
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
@@ -37,6 +40,7 @@ app.use(
     credentials: true,
   })
 );
+setupHttpMetrics(app, 'api-gateway', promClient);
 
 // Route d'accueil (Dashboard API Gateway - publique)
 app.get('/', (_req, res) => {
@@ -123,11 +127,11 @@ app.get('/v1/platform/health', async (_req, res) => {
 app.use(['/api', '/v1', '/graphql'], authenticateGateway);
 
 const SPARK_UI_URL = (process.env.SPARK_UI_URL || 'http://localhost:4040').replace(/\/$/, '');
-const KAFKA_BROKER = process.env.KAFKA_BROKER || 'localhost:9092';
+const KAFKA_BROKER = process.env.KAFKA_BROKER || 'localhost:9092,localhost:9094,localhost:9096';
 const SPARK_METRICS_PATH = path.resolve(__dirname, '../../services/scripts/spark_live_metrics.json');
 const STAFF_ROLES = ['admin', 'analyst', 'logistics', 'catalog_manager'];
 
-function checkTcpBroker(broker) {
+function checkSingleBroker(broker) {
   const [host, rawPort] = broker.split(':');
   const port = Number(rawPort || 9092);
   const start = Date.now();
@@ -138,13 +142,33 @@ function checkTcpBroker(broker) {
       if (settled) return;
       settled = true;
       socket.destroy();
-      resolve({ status, broker, topic: 'market.orders', latency_ms: Date.now() - start });
+      resolve({ status, broker, latency_ms: Date.now() - start });
     };
     socket.setTimeout(1200);
     socket.once('connect', () => finish('up'));
     socket.once('timeout', () => finish('down'));
     socket.once('error', () => finish('down'));
   });
+}
+
+async function checkTcpBroker(brokerList) {
+  const brokers = String(brokerList || 'localhost:9092')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const results = await Promise.all(brokers.map(checkSingleBroker));
+  const upResults = results.filter((r) => r.status === 'up');
+  const avgLatency = upResults.length > 0
+    ? Math.round(upResults.reduce((acc, r) => acc + r.latency_ms, 0) / upResults.length)
+    : results[0]?.latency_ms || 0;
+  return {
+    status: upResults.length > 0 ? 'up' : 'down',
+    broker: brokers.join(', '),
+    brokers_up: upResults.length,
+    brokers_total: results.length,
+    topic: 'market.orders',
+    latency_ms: avgLatency,
+  };
 }
 
 async function checkSparkUi() {
@@ -223,9 +247,12 @@ app.get('/v1/analytics/streaming', async (req, res) => {
   return res.json({ kafka, spark, streaming });
 });
 
+const proxyAgent = new http.Agent({ keepAlive: false });
+
 function createServiceProxy(serviceName, target, options = {}) {
   return createProxyMiddleware({
     target,
+    agent: proxyAgent,
     changeOrigin: true,
     proxyTimeout: 15000,
     timeout: 15000,

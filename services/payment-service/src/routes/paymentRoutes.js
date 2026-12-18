@@ -6,7 +6,7 @@ const { asyncHandler } = require('../utils/HttpError');
 
 router.use(authenticate);
 
-router.post('/payments', requireRole('admin', 'service_account'), asyncHandler(c.createPayment));
+router.post('/payments', requireRole('service_account'), asyncHandler(c.createPayment));
 router.get('/payments/:orderId', requireRole('admin', 'service_account'), asyncHandler(c.getPayment));
 
 module.exports = router;

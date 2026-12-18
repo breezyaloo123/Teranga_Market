@@ -11,7 +11,29 @@ const pool = new Pool({
   options: `-c search_path=${process.env.DB_SCHEMA}`,
   max: 10,
   connectionTimeoutMillis: 3000,
+  idleTimeoutMillis: 30000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000,
 });
+
+const rawQuery = pool.query.bind(pool);
+const TRANSIENT_PG = new Set(['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ECONNREFUSED', '57P01']);
+pool.query = async (...args) => {
+  try {
+    return await rawQuery(...args);
+  } catch (err) {
+    if (TRANSIENT_PG.has(err?.code) || /Connection terminated/i.test(err?.message || '')) {
+      return rawQuery(...args);
+    }
+    throw err;
+  }
+};
+
+pool.on('error', (err) => {
+  console.warn('[auth-service PostgreSQL] erreur sur connexion inactive :', err.message);
+});
+
+rawQuery('SELECT 1').catch(() => {});
 // Transaction : tout ou rien.
 async function withTx(fn) {
   const client = await pool.connect();

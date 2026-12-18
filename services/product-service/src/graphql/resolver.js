@@ -31,7 +31,7 @@ function requireCatalogWriter(user) {
     });
   }
   const roles = Array.isArray(user.roles) ? user.roles : [];
-  if (!roles.some((r) => r === 'admin' || r === 'catalog_manager' || r === 'service_account')) {
+  if (!roles.some((r) => r === 'admin' || r === 'catalog_manager')) {
     throw new GraphQLError('Rôle insuffisant pour modifier le catalogue.', {
       extensions: { code: 'FORBIDDEN' },
     });

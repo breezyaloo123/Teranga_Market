@@ -1,23 +1,12 @@
-const path = require('path');
-const dotenv = require('dotenv');
-const { GetObjectCommand, HeadObjectCommand, S3Client } = require('@aws-sdk/client-s3');
-
-dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
+const { GetObjectCommand, HeadObjectCommand } = require('@aws-sdk/client-s3');
+const { createRustfsClient } = require('./s3Client');
 
 const AUTH_URL = process.env.AUTH_URL || 'http://localhost:5001';
 const PRODUCT_URL = process.env.PRODUCT_URL || 'http://localhost:5002';
 const ORDER_URL = process.env.ORDER_URL || 'http://localhost:5003';
 const DEMO_PASSWORD = process.env.DEMO_CUSTOMER_PASSWORD || 'DemoCustomer2026!';
 
-const s3 = new S3Client({
-  endpoint: process.env.RUSTFS_ENDPOINT || 'http://localhost:9000',
-  region: 'us-east-1',
-  credentials: {
-    accessKeyId: process.env.RUSTFS_ACCESS_KEY,
-    secretAccessKey: process.env.RUSTFS_SECRET_KEY,
-  },
-  forcePathStyle: true,
-});
+const s3 = createRustfsClient();
 
 async function jsonRequest(url, options = {}) {
   const response = await fetch(url, options);

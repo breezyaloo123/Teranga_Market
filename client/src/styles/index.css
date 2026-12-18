@@ -299,6 +299,10 @@ p { line-height: 1.7; }
 .admin-users-action { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .admin-users-action select { min-height: 38px; flex: 1 1 130px; min-width: 0; padding: 0 .65rem; border: 1px solid var(--border); border-radius: 10px; background: white; color: var(--text); }
 .admin-users-action .button { min-height: 38px; padding: .4rem .8rem; font-size: .85rem; }
+.admin-role-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.admin-role-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .28rem .55rem; border-radius: 99px; background: #eef3ef; color: var(--green-950); font-size: .78rem; font-weight: 700; }
+.admin-role-remove { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: #8a382f; background: rgba(138, 56, 47, .12); cursor: pointer; }
+.admin-role-remove:hover { color: white; background: #8a382f; }
 
 /* --- Black Friday --- */
 .bf-banner { margin-bottom: 1.5rem; padding: 1.1rem 1.35rem; border-radius: 18px; color: white; background: linear-gradient(125deg, #111815, #233f32); border: 1px solid rgba(241, 189, 99, .45); box-shadow: var(--shadow); }
@@ -368,8 +372,11 @@ p { line-height: 1.7; }
 .admin-orders-toolbar + .form-message { margin: 0 0 .85rem; }
 .admin-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
 .admin-pagination { display: flex; justify-content: center; gap: .75rem; margin-top: 1.25rem; }
+.admin-row-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .admin-row-action { min-height: 38px; display: inline-flex; align-items: center; gap: .4rem; padding: .4rem .7rem; border: 1px solid var(--border); border-radius: 10px; color: var(--green-800); background: white; cursor: pointer; font-weight: 700; }
+.admin-row-action.is-danger { color: #8a382f; border-color: #e3b8b3; background: #fff8f7; }
 .admin-row-action:disabled { cursor: not-allowed; opacity: .5; }
+.admin-stock-input { width: 92px; min-height: 36px; padding: 0 .6rem; border: 1px solid var(--green-600); border-radius: 9px; font-weight: 700; color: var(--text); background: white; }
 .admin-inline-link { color: var(--green-600); font-size: .85rem; font-weight: 700; }
 .form-message-success { margin: 0 0 1rem; color: #17633f; border: 1px solid #b8d2c3; background: #eef8f2; }
 .indicator-card.is-alert { border-color: #e3b8b3; background: #fff8f6; }
@@ -455,9 +462,10 @@ p { line-height: 1.7; }
 }
 
 @media (min-width: 1280px) {
-  .admin-products-header, .admin-products-row { grid-template-columns: 80px minmax(140px, 1.3fr) minmax(110px, .8fr) minmax(95px, .7fr) minmax(90px, .7fr) minmax(150px, 1.2fr) minmax(115px, .9fr) minmax(105px, .8fr); column-gap: .75rem; }
+  .admin-products-header, .admin-products-row { grid-template-columns: 75px minmax(140px, 1.3fr) minmax(105px, .8fr) minmax(90px, .7fr) minmax(85px, .65fr) minmax(140px, 1.1fr) minmax(105px, .8fr) minmax(195px, 1.1fr); column-gap: .75rem; }
   .admin-orders .admin-products-header, .admin-orders .admin-products-row { grid-template-columns: minmax(170px, 1.4fr) minmax(100px, .75fr) minmax(95px, .75fr) minmax(125px, .9fr) minmax(120px, .85fr) minmax(105px, .8fr); }
   .admin-stocks .admin-products-header, .admin-stocks .admin-products-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .admin-stocks.has-actions .admin-products-header, .admin-stocks.has-actions .admin-products-row { grid-template-columns: 100px 100px 110px 90px 110px minmax(200px, 1fr); }
   .admin-users .admin-products-header, .admin-users .admin-products-row { grid-template-columns: minmax(190px, 1.4fr) 110px minmax(140px, 1fr) minmax(240px, 1.4fr); }
   .admin-windows .admin-products-header, .admin-windows .admin-products-row { grid-template-columns: minmax(145px, 1.3fr) 70px minmax(95px, .85fr) minmax(95px, .85fr); }
   .product-form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }

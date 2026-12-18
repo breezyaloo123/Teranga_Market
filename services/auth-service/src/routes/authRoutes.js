@@ -17,5 +17,6 @@ router.get('/admin/users', authenticate, requireRole('admin'), asyncHandler(c.ge
 router.post('/admin/users', authenticate, requireRole('admin'), asyncHandler(c.createUser));
 router.get('/admin/roles', authenticate, requireRole('admin'), asyncHandler(c.getRoles));
 router.post('/admin/roles', authenticate, requireRole('admin'), asyncHandler(c.grantRole));
+router.delete('/admin/roles', authenticate, requireRole('admin'), asyncHandler(c.revokeRole));
 
 module.exports = router;

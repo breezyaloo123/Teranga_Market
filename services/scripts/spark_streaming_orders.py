@@ -11,7 +11,18 @@ import os
 import threading
 from datetime import datetime, timezone
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import from_json, col, window, expr, to_timestamp
+from pyspark.sql.functions import (
+    coalesce,
+    col,
+    concat,
+    expr,
+    from_json,
+    lit,
+    sha2,
+    substring,
+    to_timestamp,
+    window,
+)
 from pyspark.sql.types import (
     StructType,
     StructField,
@@ -68,12 +79,12 @@ def main():
 
     # -------------------------------------------------------------
     # A. CALCUL TEMPS RÉEL PAR FENÊTRE (Windowing)
-    # Agrégation par fenêtre glissante d'1 minute (glissement de 30s)
+    # Agrégation par fenêtre fixe d'1 minute sans chevauchement (tumbling window)
     # -------------------------------------------------------------
     windowed_metrics = parsed_df \
         .withWatermark("order_time", "2 minutes") \
         .groupBy(
-            window(col("order_time"), "1 minute", "30 seconds")
+            window(col("order_time"), "1 minute")
         ) \
         .agg(
             expr("count(order_id) as nombre_commandes"),
@@ -85,12 +96,16 @@ def main():
     # -------------------------------------------------------------
     # B. DÉTECTION D'ALERTES EN TEMPS RÉEL (commandes > 500 €)
     # -------------------------------------------------------------
+    pii_salt = os.environ.get("LAKEHOUSE_PII_SALT", "teranga-dev-pii-salt")
     high_value_alerts = parsed_df \
         .filter(col("total_cents") > 50000) \
         .select(
             expr("'ALERTE FORTE COMMANDE' as alerte"),
             col("order_id"),
-            col("customer_id"),
+            concat(
+                lit("anon_"),
+                substring(sha2(concat(lit(pii_salt), lit(":"), coalesce(col("customer_id"), lit(""))), 256), 1, 16),
+            ).alias("customer_id"),
             expr("round(total_cents / 100.0, 2) as montant_euros"),
             col("payment_type"),
             col("timestamp")
