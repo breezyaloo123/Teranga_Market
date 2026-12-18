@@ -1,176 +1,117 @@
-# Architecture Microservices E-Commerce
+# Architecture Microservices E-Commerce — Teranga Market
 
-Ce projet implémente l'architecture microservices modulaire pour une application e-commerce.
+Ce projet implémente une plateforme e-commerce distribuée basée sur une architecture microservices, une API Gateway Express, une persistance polyglotte (PostgreSQL + MongoDB), du streaming temps réel (Kafka + Spark) et un Data Lakehouse en Médaillon (RustFS S3).
 
 ---
 
 ## 📐 Vue d'ensemble de l'Architecture
 
-```
-                +---------------------------------+
-                |         Client Frontend         |
-                |         (React 18 + Vite)       |
-                |      http://localhost:5173      |
-                +---------------------------------+
-                                 |
-                                 | Requêtes HTTP /api/*
-                                 v
-                +---------------------------------+
-                |           API Gateway           |
-                |        (Express + Proxy)        |
-                |      http://localhost:5000      |
-                +---------------------------------+
-                 /               |               \
-                /                |                \
-               v                 v                 v
-+-----------------------+ +--------------------+ +--------------------+
-|     Auth Service      | |  Product Service   | |   Order Service    |
-|  (JWT & Utilisateurs) | |(Catalogue & Stocks)| |(Paniers & Commande)|
-| http://localhost:5001 | |http://localhost:5002| |http://localhost:5003|
-+-----------------------+ +--------------------+ +--------------------+
-                                                           |
-                                                           | Appel HTTP inter-services
-                                                           v
-                                                 +--------------------+
-                                                 |  Payment Service   |
-                                                 | (Stripe / Factures)|
-                                                 |http://localhost:5004|
-                                                 +--------------------+
+```text
+                        +---------------------------------+
+                        |         Client Frontend         |
+                        |         (React 18 + Vite)       |
+                        |      http://localhost:5173      |
+                        +---------------------------------+
+                                         |
+                                         | HTTP REST / GraphQL + Bearer JWT
+                                         v
+                        +---------------------------------+
+                        |           API Gateway           |
+                        |   (Express + http-proxy-mw)     |
+                        |      http://localhost:5000      |
+                        +---------------------------------+
+         /              /                |                \              \
+        /              /                 |                 \              \
+       v              v                  v                  v              v
++-------------+ +-------------+ +-----------------+ +---------------+ +---------------+
+| Auth        | | Product     | | Inventory       | | Order         | | Payment       |
+| Service     | | Service     | | Service         | | Service       | | Service       |
+| :3004       | | :5002       | | :3002           | | :3001         | | :3003         |
++-------------+ +-------------+ +-----------------+ +---------------+ +---------------+
+      |              |   \               |             /     |     \             |
+      v              v    v              v            /      |      \            v
+ [PG:5433]    [MongoDB] [PG:5433]   [PG:5433]        /       |       \      [PG:5433]
+ (auth.*)     (:27017)  (lecture)   (inventory.*)   /        v        \     (payments.*)
+                                                   /  [PG:5433]        \
+                                                  /   (orders.*)        \
+                                                 v                       v
+                                    Appels Saga HTTP            [Cluster Kafka KRaft]
+                                  (Stock :3002 / Paiement :3003) (3 brokers, RF = 2)
+                                                               :9092, :9094, :9096
+                                                                   /           \
+                                                                  v             v
+                                                        [Spark Streaming]  [RustFS S3 Lakehouse]
+                                                        (UI :4040)         (API :9000 / UI :9001)
+                                                                           landing/bronze/silver/gold
 ```
 
 ---
 
-## 📁 Structure des Dossiers
+## 📁 Structure du dépôt
 
-```
+```text
 Projet E-commerce/
-├── client/                     # Frontend (React 18 + Vite, Port 5173)
-│   ├── src/
-│   │   ├── assets/             # Images, logos, styles statiques
-│   │   ├── components/         # Composants UI réutilisables
-│   │   ├── context/            # Contextes React (Auth, Panier)
-│   │   ├── hooks/              # Custom hooks
-│   │   ├── pages/              # Vues (Accueil, Produits, Panier, Connexion)
-│   │   ├── services/           # Clients API (Axios)
-│   │   ├── utils/              # Fonctions utilitaires
-│   │   ├── App.jsx
-│   │   └── main.jsx
-│   ├── index.html
-│   ├── vite.config.js
-│   ├── .env.example
-│   └── package.json
-│
+├── client/                     # Frontend React 18 + Vite (Port 5173)
+├── api-gateway/                # Passerelle API, auth JWT, santé & proxy (Port 5000)
 ├── services/
-│   ├── api-gateway/            # Passerelle API & Reverse Proxy (Port 5000)
-│   │   ├── src/
-│   │   │   ├── config/         # Configuration des proxies & routes
-│   │   │   ├── middleware/     # Auth check, logs, rate limiting
-│   │   │   ├── routes/         # Routage vers microservices
-│   │   │   └── index.js
-│   │   ├── .env.example
-│   │   └── package.json
-│   │
-│   ├── auth-service/           # Service Utilisateurs & JWT (Port 5001)
-│   │   ├── src/
-│   │   │   ├── config/         # Connexion DB
-│   │   │   ├── controllers/    # Inscription, Connexion, Profil
-│   │   │   ├── middleware/     # Validation JWT
-│   │   │   ├── models/         # Modèle Utilisateur
-│   │   │   ├── routes/         # Routes /auth/*
-│   │   │   ├── utils/          # Hash password, tokens
-│   │   │   └── index.js
-│   │   ├── .env.example
-│   │   └── package.json
-│   │
-│   ├── product-service/        # Service Catalogue & Stocks (Port 5002)
-│   │   ├── src/
-│   │   │   ├── config/         # Connexion DB
-│   │   │   ├── controllers/    # CRUD Produits, Gestion Stock
-│   │   │   ├── middleware/     # Validation, upload d'images
-│   │   │   ├── models/         # Modèle Produit, Catégorie
-│   │   │   ├── routes/         # Routes /products/*
-│   │   │   └── index.js
-│   │   ├── .env.example
-│   │   └── package.json
-│   │
-│   ├── order-service/          # Service Paniers & Commandes (Port 5003)
-│   │   ├── src/
-│   │   │   ├── config/         # Connexion DB
-│   │   │   ├── controllers/    # Gestion Panier & Commande
-│   │   │   ├── middleware/     # Vérification droits
-│   │   │   ├── models/         # Modèle Commande, Panier
-│   │   │   ├── routes/         # Routes /orders/*
-│   │   │   ├── services/       # Communication HTTP vers Payment Service
-│   │   │   └── index.js
-│   │   ├── .env.example
-│   │   └── package.json
-│   │
-│   └── payment-service/        # Service Paiement & Facturation (Port 5004)
-│       ├── src/
-│       │   ├── config/         # Configuration Stripe
-│       │   ├── controllers/    # Checkout Stripe, Webhooks, Factures
-│       │   ├── middleware/     # Validation signature webhook
-│       │   ├── models/         # Modèle Transaction, Facture
-│       │   ├── routes/         # Routes /payments/*
-│       │   └── index.js
-│       ├── .env.example
-│       └── package.json
-│
-├── docker-compose.yml          # Lancement de PostgreSQL & MongoDB
-├── package.json                # Scripts d'orchestration globaux
-└── .gitignore
+│   ├── auth-service/           # Authentification JWT & RBAC (Port 3004, PG auth.*)
+│   ├── product-service/        # Catalogue MongoDB, GraphQL & synchro stocks (Port 5002)
+│   ├── inventory-service/      # Entrepôts, stocks & réservations Saga (Port 3002, PG inventory.*)
+│   ├── order-service/          # Commandes Saga, promos Black Friday & Lakehouse (Port 3001, PG orders.*)
+│   ├── payment-service/        # Paiements idempotents (Port 3003, PG payments.*)
+│   ├── scripts/                # Scripts Python ETL & spark_streaming_orders.py
+│   ├── 01_schema_pgadmin.sql   # DDL PostgreSQL (4 schémas métier + partitionnement)
+│   ├── 02_staging_schema.sql   # Tables brutes UNLOGGED pour ingestion CSV
+│   └── 03_transform_staging.sql# Transformation ELT multi-sources & rejected_records
+├── streaming/spark/            # Pipeline Spark Structured Streaming + Delta Lake (order_stream.py)
+├── observability/              # Middleware Prometheus (/metrics) & tableaux Grafana
+├── ADR-001 à ADR-005           # Architecture Decision Records (SQL, Index, ETL, NoSQL, Data Lake)
+├── docker-compose.yml          # MongoDB, RustFS, Kafka (3 brokers RF=2) et Spark Streaming
+└── package.json                # Orchestration globale (npm run dev, install:all, lakehouse:*)
 ```
 
 ---
 
-## 📦 Packages installés par service
+## 📦 Services, ports et technologies
 
-| Service | Port | Packages Clés |
-|---|---|---|
-| **Client Frontend** | `5173` | `react` (v18), `react-dom`, `react-router-dom`, `axios`, `lucide-react`, `vite` |
-| **API Gateway** | `5000` | `express`, `http-proxy-middleware`, `cors`, `helmet`, `morgan`, `dotenv`, `nodemon` |
-| **Auth Service** | `5001` | `express`, `jsonwebtoken`, `bcryptjs`, `pg` (PostgreSQL), `cors`, `dotenv`, `morgan`, `nodemon` |
-| **Product Service** | `5002` | `express`, `graphql`, `graphql-http`, `mongoose` (MongoDB - collection `catalog`), `pg` (PostgreSQL), `cors`, `dotenv`, `morgan`, `nodemon` |
-| **Order Service** | `5003` | `express`, `axios` (appels inter-services), `pg` (PostgreSQL), `cors`, `dotenv`, `morgan`, `nodemon` |
-| **Payment Service** | `5004` | `express`, `stripe`, `pg` (PostgreSQL), `cors`, `dotenv`, `morgan`, `nodemon` |
+| Service / Infrastructure | Port(s) | Stockage / Rôle | Dépendances clés |
+| :--- | :--- | :--- | :--- |
+| **Client Frontend** | `5173` | Vitrine & espace Admin RBAC | `react` (v18), `react-router-dom`, `axios`, `lucide-react`, `vite` |
+| **API Gateway** | `5000` | Reverse proxy, JWT `HS256`, `/v1/platform/health`, `/metrics` | `express`, `http-proxy-middleware`, `helmet`, `cors`, `jsonwebtoken`, `prom-client` |
+| **Order Service** | `3001` | Saga de commande, promos Black Friday, Kafka & Lakehouse | `express`, `pg`, `kafkajs`, `zod`, `pino`, `prom-client`, `@aws-sdk/client-s3` |
+| **Inventory Service** | `3002` | Entrepôts, stocks & réservations (`reserve/confirm/release`) | `express`, `pg`, `zod`, `pino`, `prom-client` |
+| **Payment Service** | `3003` | Paiements uniques par commande (`402` si refus) | `express`, `pg`, `zod`, `pino`, `prom-client` |
+| **Auth Service** | `3004` | JWT `access`/`refresh`, hachage `bcrypt` & gestion des rôles | `express`, `jsonwebtoken`, `bcryptjs`, `pg`, `zod`, `pino`, `prom-client` |
+| **Product Service** | `5002` | Catalogue GraphQL Apollo + REST, fallback PG → MongoDB & cron | `express`, `@apollo/server`, `graphql`, `mongoose`, `pg`, `node-cron`, `prom-client` |
+| **PostgreSQL 17** | `5433` | Base `market` (schémas `auth`, `orders`, `inventory`, `payments`, `staging`) | Service PostgreSQL local |
+| **MongoDB 7** | `27017` | Base `ecommerce`, collection `catalog` (indexée) | Docker `mongo:7` |
+| **Apache Kafka (KRaft)** | `9092`, `9094`, `9096` | Cluster 3 brokers (`RF = 2`, 3 partitions sur `market.orders`) | Docker `apache/kafka:latest` |
+| **Spark Streaming** | `4040` | Traitement temps réel (fenêtre fixe 1 min, watermark 2 min) | Docker `apache/spark:3.5.3` |
+| **RustFS (S3 Lakehouse)** | `9000` (API) / `9001` (UI) | Compartiments Médaillon `landing`, `bronze`, `silver`, `gold` | Docker `rustfs/rustfs:latest` |
 
 ---
 
 ## 🚀 Commandes Utiles
 
-### 1. Installer toutes les dépendances de tous les services :
-```bash
+### 1. Installer toutes les dépendances
+```powershell
+npm install
 npm run install:all
 ```
 
-### 2. Lancer la base de données avec Docker :
-```bash
-docker-compose up -d
-```
-
-Avant le premier lancement, créez le fichier de configuration du service produit :
+### 2. Démarrer l'infrastructure Docker (MongoDB, RustFS, Kafka 3 brokers, Spark)
 ```powershell
-Copy-Item services\product-service\.env.example services\product-service\.env
-```
-Le service produit ouvre une connexion à MongoDB et à PostgreSQL au démarrage. Vérifiez que `DATABASE_URL` dans ce fichier utilise le port et la base configurés dans `docker-compose.yml` (`localhost:5432/ecommerce_db`). Les routes actuelles du catalogue continuent d'utiliser MongoDB.
-
-Le catalogue MongoDB est également accessible en GraphQL sur `http://localhost:5002/graphql` (les routes REST restent disponibles). Exemple de requête :
-```graphql
-query {
-  products {
-    id
-    product_id
-    name
-    category
-    price_cents
-    status
-    attributes
-  }
-}
+docker compose up -d
 ```
 
-### 3. Lancer tous les services simultanément :
-```bash
+### 3. Démarrer toute la plateforme (Frontend, Gateway, 5 microservices et worker Lakehouse)
+```powershell
 npm run dev
 ```
-*(Nécessite d'installer `concurrently` au préalable dans le dossier racine avec `npm install`)*
+
+### 4. Endpoints principaux à connaître
+* **Boutique & Admin :** `http://localhost:5173`
+* **API Gateway :** `http://localhost:5000` (`/v1/platform/health`, `/v1/analytics/streaming`, `/metrics`)
+* **GraphQL (via Gateway) :** `http://localhost:5000/graphql` (et direct sur `http://localhost:5002/graphql`)
+* **Spark UI :** `http://localhost:4040`
+* **Console RustFS :** `http://localhost:9001`
