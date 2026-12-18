@@ -23,7 +23,6 @@ USERS = [
     ("logistics@market.test", "logistics"),
     ("svc-orders@market.test", "service_account"),
 ]
-#oumy_admin
 
 
 def main() -> int:
