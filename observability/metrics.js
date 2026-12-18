@@ -19,7 +19,7 @@ function normalizedRoute(req) {
   return segments.join('/') || '/';
 }
 
-function setupHttpMetrics(app, serviceName, explicitClient) {
+function createMetricsMiddleware(serviceName, explicitClient) {
   const client = resolvePromClient(explicitClient);
   const registry = new client.Registry();
   client.collectDefaultMetrics({
@@ -56,17 +56,16 @@ function setupHttpMetrics(app, serviceName, explicitClient) {
     registers: [registry],
   });
 
-  // Cette route est déclarée avant le middleware afin qu'un scrape ne se mesure pas lui-même.
-  app.get('/metrics', async (_req, res, next) => {
+  const metricsHandler = async (_req, res, next) => {
     try {
       res.set('Content-Type', registry.contentType);
       res.end(await registry.metrics());
     } catch (error) {
       next(error);
     }
-  });
+  };
 
-  app.use((req, res, next) => {
+  const middleware = (req, res, next) => {
     const start = process.hrtime.bigint();
     inFlight.inc();
     let recorded = false;
@@ -89,9 +88,17 @@ function setupHttpMetrics(app, serviceName, explicitClient) {
     res.once('finish', record);
     res.once('close', record);
     next();
-  });
+  };
 
+  return { middleware, metricsHandler, registry };
+}
+
+function setupHttpMetrics(app, serviceName, explicitClient) {
+  const { middleware, metricsHandler, registry } = createMetricsMiddleware(serviceName, explicitClient);
+  // Cette route est déclarée avant le middleware afin qu'un scrape ne se mesure pas lui-même.
+  app.get('/metrics', metricsHandler);
+  app.use(middleware);
   return registry;
 }
 
-module.exports = { setupHttpMetrics };
+module.exports = { setupHttpMetrics, createMetricsMiddleware };
