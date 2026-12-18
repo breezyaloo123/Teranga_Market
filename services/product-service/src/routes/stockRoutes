@@ -1,0 +1,13 @@
+const express = require('express');
+const router = express.Router();
+const stockController = require('../controllers/stockcontroller');
+const { requireRole } = require('../middleware/auth');
+
+router.get('/stocks', requireRole('admin', 'analyst', 'logistics', 'service_account'), stockController.listStocks);
+router.get('/stocks/:productId/:warehouseId', requireRole('admin', 'analyst', 'logistics', 'service_account'), stockController.readStock);
+router.post('/stocks', requireRole('admin', 'logistics', 'service_account'), stockController.addStock);
+router.put('/stocks/:productId/:warehouseId', requireRole('admin', 'logistics', 'service_account'), stockController.updateStock);
+router.delete('/stocks/:productId/:warehouseId', requireRole('admin', 'logistics', 'service_account'), stockController.deleteStock);
+router.delete('/stocks/:productId', requireRole('admin'), stockController.deleteProductCascade);
+
+module.exports = router;

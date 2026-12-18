@@ -1,0 +1,25 @@
+# Dépendances
+node_modules/
+.env
+.env.local
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Builds
+dist/
+build/
+data/
+
+# Système & IDE
+.DS_Store
+.vscode/
+.idea/
+
+# Sortie temps réel Spark Streaming
+services/scripts/spark_live_metrics.json
+services/scripts/spark_live_metrics.json.tmp
+
+
